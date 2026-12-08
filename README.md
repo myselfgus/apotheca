@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/marca/apotheca-banner.svg" alt="Apotheca" width="100%">
+  <img src="docs/marca/apotheca-logo.svg" alt="Apotheca" width="560">
 </p>
 
 <p align="center">
@@ -457,7 +457,7 @@ erDiagram
 
 <p align="center"><img src="docs/marca/apotheca.svg" alt="Taça do Apotheca" width="96"></p>
 
-A marca é a **taça de Hígia**, em traço, na cor topázio. Os arquivos estão em [`docs/marca/`](docs/marca).
+A marca é a **taça de Hígia** em traço (`#806740`) ao lado do nome Apotheca em Lexend (`#1d1d1f`). Os arquivos estão em [`docs/marca/`](docs/marca): `apotheca-logo.svg` (taça e nome), `apotheca.svg` (só a taça) e `apotheca-512.png`.
 
 <p align="center"><img src="docs/marca/apotheca-paleta.svg" alt="Paleta do Apotheca" width="100%"></p>
 
