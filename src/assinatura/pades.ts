@@ -5,6 +5,7 @@ const TAMANHO_ASSINATURA = 16384;
 
 export interface PdfPreparado { pdf: Uint8Array; byteRange: [number, number, number, number]; hashBase64: string }
 
+const latin1 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return s; };
 const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 
 /** Acrescenta campo de assinatura com espaço reservado e devolve o hash SHA-256 dos intervalos assinados. */
@@ -28,8 +29,9 @@ export async function prepararPdf(entrada: Uint8Array, p: { nome: string; motivo
   pagina.node.set(PDFName.of("Annots"), ctx.obj([...(pagina.node.Annots()?.asArray() ?? []), widget]));
   doc.catalog.set(PDFName.of("AcroForm"), ctx.obj({ Fields: [widget], SigFlags: 3 }));
 
-  let bytes = await doc.save({ useObjectStreams: false });
-  let texto = new TextDecoder("latin1").decode(bytes);
+  const bytes = await doc.save({ useObjectStreams: false });
+  // Busca em latin1 verdadeiro (1 byte = 1 caractere) e altera só os bytes do ByteRange: os fluxos binários ficam intactos.
+  const texto = latin1(bytes);
   const brAtual = /\/ByteRange \[ ?0 9999999999 9999999999 9999999999 ?\]/.exec(texto);
   if (!brAtual) throw new Error("PAdES: marcador de ByteRange não encontrado");
   const inicioContents = texto.indexOf("<" + "0".repeat(TAMANHO_ASSINATURA * 2) + ">");
@@ -37,8 +39,7 @@ export async function prepararPdf(entrada: Uint8Array, p: { nome: string; motivo
   const fimContents = inicioContents + TAMANHO_ASSINATURA * 2 + 2;
   const byteRange: [number, number, number, number] = [0, inicioContents, fimContents, bytes.length - fimContents];
   const novoBr = `/ByteRange [${byteRange.join(" ")}]`.padEnd(brAtual[0].length, " ");
-  texto = texto.slice(0, brAtual.index) + novoBr + texto.slice(brAtual.index + brAtual[0].length);
-  bytes = Uint8Array.from(texto, (c) => c.charCodeAt(0));
+  for (let i = 0; i < novoBr.length; i++) bytes[brAtual.index + i] = novoBr.charCodeAt(i);
   const assinado = new Uint8Array(byteRange[1] + byteRange[3]);
   assinado.set(bytes.subarray(0, byteRange[1]), 0);
   assinado.set(bytes.subarray(byteRange[2]), byteRange[1]);

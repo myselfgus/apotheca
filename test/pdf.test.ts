@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PDFDocument, PDFName } from "pdf-lib";
+import { PDFDocument, PDFName, PDFRawStream, PDFArray, decodePDFRawStream } from "pdf-lib";
 import { renderizar } from "../src/render";
 import { embutirAssinatura, prepararPdf } from "../src/assinatura/pades";
 import { TIPOS } from "../src/dominio/tipos";
@@ -44,6 +44,20 @@ describe("PAdES", () => {
     expect(final.subarray(0, b)).toEqual(p.pdf.subarray(0, b));
     expect(final.subarray(c)).toEqual(p.pdf.subarray(c));
     await PDFDocument.load(final);
+  });
+  it("preserva o conteúdo da página (fluxos binários intactos)", async () => {
+    const pdf = await renderizar(completo("RCE"), "https://x.med.br");
+    const conteudo = async (bytes: Uint8Array) => {
+      const d = await PDFDocument.load(bytes);
+      const c = d.getPages()[0].node.Contents()!;
+      const lista = c instanceof PDFArray ? c.asArray().map((r) => d.context.lookup(r)) : [c];
+      return lista.map((x) => Buffer.from(decodePDFRawStream(x as PDFRawStream).decode()).toString("latin1")).join("");
+    };
+    const antes = await conteudo(pdf);
+    const p = await prepararPdf(pdf, { nome: "x", motivo: "y" });
+    const final = embutirAssinatura(p, btoa(String.fromCharCode(...new Uint8Array(1500).fill(0x30))));
+    expect(antes).toContain("Tj");
+    expect(await conteudo(final)).toBe(antes);
   });
   it("recusa assinatura maior que o espaço", async () => {
     const p = await prepararPdf(await renderizar(completo("LAUDO"), "https://x.med.br"), { nome: "x", motivo: "y" });
