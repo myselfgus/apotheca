@@ -1,5 +1,6 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "./env";
+import { icone } from "./acesso/icones";
 import { mcpHandler } from "./acesso/mcp";
 import { a2a, cartaoAgente } from "./acesso/a2a";
 import { autorizar, certificado, retornoAssinatura, retornoSncr } from "./acesso/paginas";
@@ -68,6 +69,8 @@ export default {
     // Endereço principal é o BASE_URL. Pelo endereço .br ficam só o retorno do SNCR e os documentos (QR já impressos);
     // o resto é redirecionado para o endereço principal.
     const url = new URL(request.url);
+    const ic = icone(url.pathname);
+    if (ic) return ic;
     const principal = new URL(env.BASE_URL);
     if (url.hostname !== principal.hostname && url.hostname !== "localhost" && !/^\/(entrar\/sncr\/|d\/|saude$)/.test(url.pathname))
       return Response.redirect(`${env.BASE_URL}${url.pathname}${url.search}`, 308);

@@ -1,3 +1,4 @@
+import { LINKS_ICONE } from "./icones";
 import { getAgentByName } from "agents";
 import type { Env } from "../env";
 import type { MedicoAgent } from "../agentes/medico";
@@ -7,7 +8,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 export function pagina(titulo: string, corpo: string, headers?: Headers, status = 200) {
   const h = new Headers(headers);
   h.set("content-type", "text/html; charset=utf-8"); h.set("cache-control", "no-store"); h.set("x-robots-tag", "noindex");
-  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(titulo)}</title>
+  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(titulo)}</title>${LINKS_ICONE}
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:480px;margin:48px auto;padding:0 20px;color:#1a1a1a}h1{font-size:22px}label{display:block;margin:12px 0 4px}input,select,button{font:inherit;padding:8px 10px;width:100%;box-sizing:border-box}button{margin-top:16px;cursor:pointer}.erro{color:#a11}</style>
 <body>${corpo}</body></html>`, { status, headers: h });
 }

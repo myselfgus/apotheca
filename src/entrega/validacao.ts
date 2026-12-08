@@ -1,3 +1,4 @@
+import { LINKS_ICONE } from "../acesso/icones";
 import type { Env } from "../env";
 import { NOME_TIPO, type Registro } from "../dominio/tipos";
 import type { LinhaDocumento } from "../dados/documentos";
@@ -68,7 +69,7 @@ export async function paginaValidacao(env: Env, d: LinhaDocumento, r: Registro, 
   const base = `/d/${d.codigo}/${acesso}`;
 
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>${esc(NOME_TIPO[r.tipo])} · Validação · Apotheca</title><meta name="robots" content="noindex">
+<title>${esc(NOME_TIPO[r.tipo])} · Validação · Apotheca</title><meta name="robots" content="noindex">${LINKS_ICONE}
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500&family=Lexend:wght@200;500&family=Nunito+Sans:wght@400;700&family=Schibsted+Grotesk&display=swap">
 <style>${ESTILO}</style></head><body>
