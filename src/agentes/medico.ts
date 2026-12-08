@@ -9,6 +9,7 @@ import { interpretarPedido, type PedidoEstruturado } from "../ia/interpretar";
 import { SessaoExpirada, pedirLote, trocarSessao, urlLogin } from "../sncr/cliente";
 import { LIMIAR, precisaRepor, receberLote, reservar, saldo } from "../sncr/estoque";
 import { AutorizacaoExpirada, assinarHashes, pkce, trocarCodigo, urlAutorizacao } from "../assinatura/psc";
+import { assinarHash as assinarComA1, lerP12, type TitularA1 } from "../assinatura/a1";
 import { validar } from "../validador";
 import { montar } from "./montagem";
 import type { PacienteAgent } from "./paciente";
@@ -17,6 +18,8 @@ interface Token { cifrado: string; expira_em: number }
 interface EstadoMedico {
   sncr?: Token;
   psc?: Token & { alias?: string };
+  /** Certificado A1 do médico: chave e cadeia cifradas com a chave do Secrets Store. */
+  a1?: { cifrado: string; titular: TitularA1 };
   esperando: { sncr: string[]; assinatura: string[] };
   fluxos: Record<string, { tipo: "sncr" | "psc"; verifier?: string; criado: number }>;
 }
@@ -190,8 +193,36 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     return { ok: true, valida_ate: new Date(t.expira_em).toISOString() };
   }
 
-  /** Assina o hash do PDF com o certificado em nuvem do médico. */
+  // ---------- Certificado A1 ----------
+
+  /** Instala o A1 enviado pelo médico. A senha só serve para abrir o arquivo aqui e não é guardada. */
+  async instalarA1(p12Base64: string, senha: string) {
+    const medico = (await obterMedico(this.env.DB, this.medicoId))!;
+    const a = lerP12(Uint8Array.from(atob(p12Base64), (c) => c.charCodeAt(0)), senha);
+    if (!a.titular.cpf || a.titular.cpf !== medico.cpf.replace(/\D/g, ""))
+      throw new Error(`O certificado não está no CPF deste médico${a.titular.tipo === "e-CNPJ" ? " (como responsável pela empresa)" : ""}.`);
+    if (new Date(a.titular.valido_ate).getTime() < Date.now()) throw new Error("O certificado está vencido.");
+    const cifrado = await cifrar(await this.segredo(), JSON.stringify({ pkcs8: a.pkcs8, cadeia: a.cadeia }));
+    this.setState({ ...this.state, a1: { cifrado, titular: a.titular } });
+    // Documentos que esperavam assinatura seguem agora.
+    const esperando = this.state.esperando.assinatura;
+    this.setState({ ...this.state, esperando: { ...this.state.esperando, assinatura: [] } });
+    for (const id of esperando) await (await this.env.EMISSAO.get(id)).sendEvent({ type: "assinatura", payload: {} }).catch(() => undefined);
+    return a.titular;
+  }
+
+  async removerA1() {
+    const { a1: _, ...resto } = this.state;
+    this.setState(resto as EstadoMedico);
+    return { ok: true };
+  }
+
+  /** Assina o hash do PDF: com o A1 instalado, na hora; senão, com o certificado em nuvem. */
   async assinar(documento_id: string, hashBase64: string): Promise<{ cms: string } | Pendencia> {
+    if (this.state.a1 && new Date(this.state.a1.titular.valido_ate).getTime() > Date.now()) {
+      const a = JSON.parse(await decifrar(await this.segredo(), this.state.a1.cifrado)) as { pkcs8: string; cadeia: string[] };
+      return { cms: await assinarComA1(a, hashBase64) };
+    }
     const token = await this.token(this.state.psc);
     if (token) {
       try {
@@ -211,7 +242,11 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     return {
       medico: this.medicoId,
       sncr: { sessao_ativa: !!(this.state.sncr && this.state.sncr.expira_em > Date.now()), saldo: await saldo(this.env.DB, this.medicoId) },
-      assinatura: { sessao_ativa: !!(this.state.psc && this.state.psc.expira_em > Date.now()), valida_ate: this.state.psc ? new Date(this.state.psc.expira_em).toISOString() : null },
+      assinatura: {
+        sessao_ativa: !!(this.state.psc && this.state.psc.expira_em > Date.now()) || !!(this.state.a1 && new Date(this.state.a1.titular.valido_ate).getTime() > Date.now()),
+        valida_ate: this.state.a1 ? this.state.a1.titular.valido_ate : this.state.psc ? new Date(this.state.psc.expira_em).toISOString() : null,
+        certificado_a1: this.state.a1 ? { tipo: this.state.a1.titular.tipo, nome: this.state.a1.titular.nome, emissor: this.state.a1.titular.emissor, valido_ate: this.state.a1.titular.valido_ate } : null,
+      },
       esperando: { numeracao: this.state.esperando.sncr.length, assinatura: this.state.esperando.assinatura.length },
     };
   }

@@ -40,7 +40,8 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
         const r = await step.do(`numerar-${tentativa}`, async () => {
           const d = (await obterDocumento(this.env.DB, documento_id))!;
           if (d.numero_sncr) return { numero: d.numero_sncr };
-          const res = await (await medico()).reservarNumero(documento_id, tipo);
+          const bruto = await (await medico()).reservarNumero(documento_id, tipo);
+          const res: Pendencia | { numero: string } = pendente(bruto) ? { precisa: bruto.precisa, url: bruto.url } : { numero: (bruto as { numero: string }).numero };
           if (pendente(res)) {
             if (d.estado === "validado") await mudarEstado(this.env.DB, documento_id, "aguardando_numeracao", "apotheca");
             if (tentativa === 0 && res.url) await avisarMedico(this.env, medico_id, "sncr", res.url).catch(() => false);
@@ -72,7 +73,8 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
     let cms = "";
     for (let tentativa = 0; ; tentativa++) {
       const r = await step.do(`assinar-${tentativa}`, async () => {
-        const res = await (await medico()).assinar(documento_id, preparado.hashBase64);
+        const bruto = await (await medico()).assinar(documento_id, preparado.hashBase64);
+        const res: Pendencia | { cms: string } = pendente(bruto) ? { precisa: bruto.precisa, url: bruto.url } : { cms: (bruto as { cms: string }).cms };
         if (pendente(res) && res.url && tentativa === 0) await avisarMedico(this.env, medico_id, "assinatura", res.url).catch(() => false);
         return res;
       });

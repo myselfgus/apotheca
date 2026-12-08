@@ -74,9 +74,10 @@ describe("certificado A1", () => {
     const final = embutirAssinatura(p, await assinarHash(a, p.hashBase64));
     const [, b, c, d] = p.byteRange;
     const cobertos = new Uint8Array(b + d); cobertos.set(final.subarray(0, b)); cobertos.set(final.subarray(c), b);
-    const hex = new TextDecoder("latin1").decode(final.subarray(b + 1, c - 1)).replace(/0+$/, "");
+    const hex = new TextDecoder("latin1").decode(final.subarray(b + 1, c - 1));
     const der = Uint8Array.from(hex.match(/../g)!.map((x) => parseInt(x, 16)));
-    const sd = new pkijs.SignedData({ schema: pkijs.ContentInfo.fromBER(der.length % 2 ? der : der).content });
+    const lido = asn1js.fromBER(der);
+    const sd = new pkijs.SignedData({ schema: new pkijs.ContentInfo({ schema: lido.result }).content });
     expect(await sd.verify({ signer: 0, data: cobertos.buffer as ArrayBuffer, checkChain: false })).toBe(true);
   });
 });
