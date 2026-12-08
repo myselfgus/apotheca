@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { classificar, cid as buscarCid, resolver } from "../catalogo";
+import { classificar, cid as buscarCid, listaPorNome, resolver, tipoPorLista, ehRet } from "../catalogo";
 import { NOTIFICACOES, type ItemReceita, type PacienteRegistro, type Prescritor, type Recusa, type Registro, type TipoDocumento } from "../dominio/tipos";
 import type { PedidoEstruturado } from "../ia/interpretar";
 
@@ -35,6 +35,10 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
         };
         let tipo: TipoDocumento = d.tipo_sugerido && d.tipo_sugerido !== "TERMO" ? d.tipo_sugerido : "RECEITA_SIMPLES";
         if ("candidatos" in ap) {
+          // Sem apresentação escolhida, o tipo vem da substância, para o documento ficar no receituário certo.
+          const l = await listaPorNome(env, it.medicamento);
+          tipo = l.lista ? tipoPorLista(l.lista) : tipoPorLista(null, { ret: await ehRet(env, l.ingrediente ?? it.medicamento) });
+          item.lista_344 = l.lista;
           rec.push({ campo: `medicamento:${it.medicamento}`, regra: ap.candidatos.length ? `Mais de uma apresentação possível: ${ap.candidatos.slice(0, 5).map((c) => `${c.marca} ${c.concentracao} ${c.forma}`).join("; ")}` : "Medicamento não encontrado no catálogo", onde_buscar: "catalogo" });
         } else {
           tipo = await classificar(env, ap);

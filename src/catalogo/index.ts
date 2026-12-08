@@ -39,49 +39,79 @@ export async function ehRet(env: Env, ingrediente: string): Promise<boolean> {
   return !!t;
 }
 
-/** Busca apresentações pelo nome (princípio ativo ou marca) no clinical-terminology. */
+const normDose = (s: string) => s.toLowerCase().replace(/\s+/g, "").replace(/,0+(?=[a-zµ%])/g, "").replace(/\.0+(?=[a-zµ%])/g, "").replace(",", ".");
+
+/** Busca apresentações pelo nome (princípio ativo ou marca) no clinical-terminology. Monofármacos vêm antes das associações. */
 export async function buscar(env: Env, termo: string, limite = 20): Promise<Apresentacao[]> {
-  const t = norm(termo).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  const t = norm(termo).replace(/[^a-z0-9,. ]/g, " ").split(/\s+/).filter(Boolean);
   if (!t.length) return [];
-  const nome = t.filter((x) => !/^\d/.test(x) && !["mg", "ml", "mcg", "g", "comprimido", "capsula", "gotas"].includes(x)).join(" ");
-  const dose = t.find((x) => /^\d/.test(x));
+  const UNIDADES = ["mg", "ml", "mcg", "g", "ui", "%"];
+  const FORMAS = ["comprimido", "comprimidos", "capsula", "capsulas", "gotas", "solucao", "xarope", "cp", "cps"];
+  const nome = t.filter((x) => !/^\d/.test(x) && !UNIDADES.includes(x) && !FORMAS.includes(x)).join(" ");
+  const iDose = t.findIndex((x) => /^\d/.test(x));
+  const dose = iDose >= 0 ? normDose(/[a-z%]$/.test(t[iDose]) ? t[iDose] : `${t[iDose]}${UNIDADES.includes(t[iDose + 1] ?? "") ? t[iDose + 1] : "mg"}`) : null;
   const { results } = await env.CT.prepare(
     `SELECT pr.id apresentacao_id, di.id ingrediente_id, di.name ingrediente, p.brand_name marca, pr.strength concentracao,
-            pr.dose_form forma, pr.route via, pr.package_desc embalagem
+            pr.dose_form forma, pr.route via, pr.package_desc embalagem,
+            (SELECT COUNT(*) FROM drug_product_ingredients x WHERE x.product_id = p.id) n_ingredientes
      FROM drug_ingredients di
      JOIN drug_product_ingredients dpi ON dpi.ingredient_id = di.id
      JOIN drug_products p ON p.id = dpi.product_id
      JOIN drug_presentations pr ON pr.product_id = p.id
      WHERE (di.name_norm = ?1 OR di.base_moiety = ?1 OR di.name_norm LIKE ?2 OR p.brand_norm = ?1)
        AND (pr.valid_to IS NULL OR pr.valid_to >= date('now'))
-       AND (?3 IS NULL OR replace(lower(pr.strength),' ','') LIKE ?3)
-     ORDER BY (p.brand_norm = ?1) DESC, (di.name_norm = ?1) DESC, pr.strength
-     LIMIT ?4`).bind(nome, `%${nome}%`, dose ? `%${dose.replace(/\s/g, "")}%` : null, limite).all<Omit<Apresentacao, "lista_344">>();
+     ORDER BY (p.brand_norm = ?1) DESC, n_ingredientes, (di.name_norm = ?1 OR di.base_moiety = ?1) DESC, pr.strength
+     LIMIT 400`).bind(nome, `%${nome}%`).all<Omit<Apresentacao, "lista_344"> & { n_ingredientes: number }>();
+  const marcaPedida = results.some((r) => norm(r.marca) === nome);
+  let filtrados = results.filter((r) => marcaPedida || r.n_ingredientes === 1 || nome.includes(" "));
+  if (!filtrados.length) filtrados = results;
+  if (dose) { const comDose = filtrados.filter((r) => normDose(r.concentracao ?? "") === dose); if (comDose.length) filtrados = comDose; }
   const listas = new Map<string, string | null>();
   const out: Apresentacao[] = [];
-  for (const a of results) {
+  for (const a of filtrados.slice(0, limite)) {
     if (!listas.has(a.ingrediente_id)) listas.set(a.ingrediente_id, await listaDoIngrediente(env, a.ingrediente_id));
-    out.push({ ...a, lista_344: listas.get(a.ingrediente_id) ?? null });
+    const { n_ingredientes: _n, ...resto } = a;
+    out.push({ ...resto, lista_344: listas.get(a.ingrediente_id) ?? null });
   }
   return out;
 }
 
-/** Escolhe a apresentação que corresponde ao que o médico disse; usa o Clef quando há mais de uma. */
+/** Lista da Portaria 344 pelo nome do princípio ativo, quando a apresentação não pôde ser escolhida. */
+export async function listaPorNome(env: Env, nome: string): Promise<{ lista: string | null; ingrediente?: string }> {
+  const n = norm(nome).split(/\s+/).filter((x) => !/^\d/.test(x)).join(" ");
+  const r = await env.CT.prepare("SELECT id, name FROM drug_ingredients WHERE name_norm = ?1 OR base_moiety = ?1 ORDER BY (name_norm = ?1) DESC LIMIT 1").bind(n).first<{ id: string; name: string }>();
+  if (!r) return { lista: null };
+  return { lista: await listaDoIngrediente(env, r.id), ingrediente: r.name };
+}
+
+/** Escolhe a apresentação que corresponde ao que o médico disse; usa o Clef quando sobram opções realmente diferentes. */
 export async function resolver(env: Env, item: { medicamento: string; concentracao?: string; forma?: string }): Promise<Apresentacao | { candidatos: Apresentacao[] }> {
   const termo = [item.medicamento, item.concentracao].filter(Boolean).join(" ");
-  let cands = await buscar(env, termo, 12);
-  if (!cands.length) cands = await buscar(env, item.medicamento, 12);
+  let cands = await buscar(env, termo, 40);
+  if (!cands.length) cands = await buscar(env, item.medicamento, 40);
   if (!cands.length) return { candidatos: [] };
-  if (cands.length === 1) return cands[0];
+  // Embalagens e marcas da mesma substância, dose e forma são a mesma escolha: fica a genérica.
+  const chave = (c: Apresentacao) => `${c.ingrediente_id}|${normDose(c.concentracao ?? "")}|${norm(c.forma ?? "")}`;
+  const grupos = new Map<string, Apresentacao>();
+  for (const c of cands) {
+    const k = chave(c);
+    const atual = grupos.get(k);
+    const generica = norm(c.marca).includes(norm(c.ingrediente));
+    if (!atual || (generica && !norm(atual.marca).includes(norm(atual.ingrediente)))) grupos.set(k, c);
+  }
+  let distintos = [...grupos.values()];
+  if (item.forma) { const f = distintos.filter((c) => norm(c.forma ?? "").startsWith(norm(item.forma!).slice(0, 5))); if (f.length) distintos = f; }
+  if (distintos.length === 1) return distintos[0];
+  const opcoes = distintos.slice(0, 12);
   const criteria: Record<string, string> = {};
-  cands.forEach((c, i) => (criteria[`op${i}`] = `${c.marca} — ${c.ingrediente} ${c.concentracao} ${c.forma} ${c.via}`));
+  opcoes.forEach((c, i) => (criteria[`op${i}`] = `${c.ingrediente} ${c.concentracao} ${c.forma} ${c.via}`));
   criteria.nenhuma = "Nenhuma corresponde ao que o médico pediu";
   const a = await clef(env.AI, { pedido: item }, {
-    escolha: { type: "choice", instructions: "Qual apresentação corresponde ao medicamento pedido pelo médico (princípio ativo, concentração e forma)? Prefira a genérica quando o médico não citou marca.", criteria },
+    escolha: { type: "choice", instructions: "Qual apresentação corresponde ao medicamento pedido pelo médico (princípio ativo, concentração e forma farmacêutica)? Se o médico não disse a forma, comprimido ou cápsula oral é o habitual.", criteria },
   });
   const r = a.escolha;
-  if (r?.type === "choice" && r.choice !== "nenhuma" && r.confidence >= 0.6) return cands[Number(r.choice.slice(2))];
-  return { candidatos: cands };
+  if (r?.type === "choice" && r.choice !== "nenhuma" && r.confidence >= 0.6) return opcoes[Number(r.choice.slice(2))];
+  return { candidatos: opcoes };
 }
 
 /** Classifica o tipo de receita a partir da apresentação escolhida. */

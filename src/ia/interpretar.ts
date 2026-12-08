@@ -22,22 +22,29 @@ Responda apenas com um objeto JSON no formato:
 Um documento por tipo pedido. Medicamentos controlados diferentes podem ir em documentos separados; não decida a lista da Portaria 344: só copie o que o médico disse. Não invente dados que não estejam no pedido.`;
 
 export async function interpretarPedido(env: Env, texto: string): Promise<PedidoEstruturado> {
-  const r = (await env.AI.run(env.MODELO_INTERPRETACAO as any, {
-    messages: [
-      { role: "system", content: SISTEMA },
-      { role: "user", content: `<pedido>${texto.replace(/<\/?pedido>/gi, "")}</pedido>` },
-    ],
-    response_format: { type: "json_object" },
-    max_tokens: 2048,
-  } as any)) as any;
-  // Workers AI devolve { response } (texto ou objeto) ou o formato de chat completion { choices[0].message.content }.
-  const conteudo = r?.choices?.[0]?.message?.content ?? r?.response ?? "{}";
-  let p: PedidoEstruturado;
-  if (typeof conteudo === "object") p = conteudo as PedidoEstruturado;
-  else {
-    const t = String(conteudo).replace(/^```(?:json)?\s*|\s*```$/g, "");
-    p = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)) as PedidoEstruturado;
+  let p: PedidoEstruturado | null = null;
+  let erro: unknown;
+  for (const max_tokens of [4096, 8192]) {
+    const r = (await env.AI.run(env.MODELO_INTERPRETACAO as any, {
+      messages: [
+        { role: "system", content: SISTEMA },
+        { role: "user", content: `<pedido>${texto.replace(/<\/?pedido>/gi, "")}</pedido>` },
+      ],
+      response_format: { type: "json_object" },
+      max_tokens,
+    } as any)) as any;
+    // Workers AI devolve { response } (texto ou objeto) ou o formato de chat completion { choices[0].message.content }.
+    const conteudo = r?.choices?.[0]?.message?.content ?? r?.response ?? "";
+    try {
+      if (conteudo && typeof conteudo === "object") p = conteudo as PedidoEstruturado;
+      else {
+        const t = String(conteudo).replace(/^```(?:json)?\s*|\s*```$/g, "");
+        p = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)) as PedidoEstruturado;
+      }
+      break;
+    } catch (e) { erro = e; }
   }
+  if (!p) throw new Error(`não foi possível interpretar o pedido: ${erro instanceof Error ? erro.message : String(erro)}`);
   p.documentos = (p.documentos ?? []).map((d) => ({ ...d, tipo_sugerido: TIPOS.includes(d.tipo_sugerido as TipoDocumento) ? d.tipo_sugerido : undefined }));
   p.paciente = p.paciente ?? {};
   return p;
