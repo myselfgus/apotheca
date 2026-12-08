@@ -28,9 +28,11 @@ export async function pedirLote(base: string, token: string, p: PedidoLote): Pro
   if (!caminho) throw new Error(`tipo sem numeração SNCR: ${p.tipo}`);
   const corpo: Record<string, unknown> = { conselho: p.conselho, tipo: p.tipo, documento: p.documento.replace(/\D/g, ""), uf: p.uf, cnpj: p.cnpj.replace(/\D/g, "") };
   if (p.quantidade) corpo.quantidade = p.quantidade;
-  const r = await fetch(`${base}/${caminho}/`, {
-    method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(corpo),
-  });
+  // A produção do SNCR responde 404 para o caminho com barra no fim (o exemplo da Anvisa traz a barra):
+  // tenta sem a barra e, se não existir, com a barra.
+  const enviar = (url: string) => fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(corpo) });
+  let r = await enviar(`${base}/${caminho}`);
+  if (r.status === 404) r = await enviar(`${base}/${caminho}/`);
   if (r.status === 401) throw new SessaoExpirada();
   const texto = await r.text();
   if (!r.ok) throw new ErroSncr(r.status, texto);
