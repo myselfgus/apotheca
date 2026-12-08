@@ -11,7 +11,7 @@ const UI_MIME = "text/html;profile=mcp-app";
 
 const json = (v: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 2) }] });
 
-function servidor(env: Env, medico_id: string) {
+export function servidor(env: Env, medico_id: string) {
   const op = operacoes(env, medico_id);
   const s = new McpServer({ name: "apotheca", version: "0.1.0" });
   s.registerResource("Documento do Apotheca", UI, { mimeType: UI_MIME, description: "Mostra os documentos emitidos pelo prescrever." }, async () => ({
