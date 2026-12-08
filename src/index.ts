@@ -47,11 +47,16 @@ const site = {
       // Teste da memória: grava, consulta e apaga um perfil de teste.
       if ((b as { teste_memoria?: boolean }).teste_memoria) {
         if (!env.MEMORIA) return Response.json({ memoria: false });
-        const p = await env.MEMORIA.getProfile("teste:apotheca");
-        await p.remember({ content: "Teste do Apotheca: o médico de teste prescreve agomelatina 25 mg à noite." });
-        const r = await p.recall("agomelatina", { responseLength: "short" });
-        await env.MEMORIA.deleteProfile("teste:apotheca");
-        return Response.json({ memoria: true, resposta: r.answer, encontrados: r.count });
+        const etapas: string[] = [];
+        try {
+          const p = await env.MEMORIA.getProfile("teste-apotheca"); etapas.push("perfil");
+          await p.remember({ content: "Teste do Apotheca: o médico de teste prescreve agomelatina 25 mg à noite." }); etapas.push("remember");
+          const r = await p.recall("agomelatina", { responseLength: "short" }); etapas.push("recall");
+          await env.MEMORIA.deleteProfile("teste-apotheca"); etapas.push("apagado");
+          return Response.json({ memoria: true, etapas, resposta: r.answer, encontrados: r.count });
+        } catch (err) {
+          return Response.json({ memoria: false, etapas, erro: String((err as Error)?.message ?? err).slice(0, 500) });
+        }
       }
       // Prévia do PDF no modelo oficial da Anvisa a partir de um registro de teste (não grava, não numera, não assina).
       const previa = (b as unknown as { previa?: Registro }).previa;
