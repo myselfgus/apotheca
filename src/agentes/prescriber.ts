@@ -156,7 +156,22 @@ export async function conferirMontagem(env: Env, medico_id: string, m: z.infer<t
     }
     return { ...resumoRascunho(r.tipo, r.registro as Registro, recusas), ...(r.registro.substitui ? { substitui: r.registro.substitui } : {}) };
   }));
-  return { paciente: pac, pacienteProblema: null, est, documentos };
+  // Mesmo medicamento já emitido para este paciente nos últimos 30 dias e sem substitui: avisa, para o modelo decidir se é correção.
+  const avisos: string[] = [];
+  if (pac.registro.id !== "novo") {
+    const recentes = (await env.DB.prepare(
+      `SELECT d.codigo, d.tipo, d.criado_em, di.ingrediente_id, lower(di.descricao) descricao FROM documentos d JOIN documento_itens di ON di.documento_id = d.id
+       WHERE d.medico_id = ? AND d.paciente_id = ? AND d.estado IN ('assinado','entregue') AND d.criado_em >= ?`)
+      .bind(medico_id, pac.registro.id, new Date(Date.now() - 30 * 86400_000).toISOString()).all<{ codigo: string; tipo: string; criado_em: string; ingrediente_id: string | null; descricao: string }>()).results;
+    for (const r of rascunhos) {
+      if (r.registro.substitui) continue;
+      for (const it of r.registro.itens ?? []) {
+        const igual = recentes.find((x) => (it.ingrediente_id && x.ingrediente_id === it.ingrediente_id) || x.descricao === it.descricao.toLowerCase());
+        if (igual) avisos.push(`O documento ${igual.codigo} (${NOME_TIPO[igual.tipo as TipoDocumento] ?? igual.tipo}, ${igual.criado_em.slice(0, 10).split("-").reverse().join("/")}) já tem ${it.descricao}. Se este pedido corrige aquele, ponha substitui: "${igual.codigo}" no documento; se é uma receita nova (renovação), deixe sem substitui.`);
+      }
+    }
+  }
+  return { paciente: pac, pacienteProblema: null, est, documentos, avisos: [...new Set(avisos)] };
 }
 
 function resumoRascunho(tipo: TipoDocumento, reg: Registro, recusas: Recusa[]) {
@@ -291,7 +306,7 @@ export class PrescriberPaciente extends Think<Env> {
           const e = await ag.entrada();
           const c = await conferirMontagem(env, e.medico_id, m);
           if (c.pacienteProblema) return { paciente: c.pacienteProblema };
-          return caber({ paciente: c.paciente!.registro.nome, documentos: c.documentos, pronto: c.documentos.every((d) => !d.recusas?.length) });
+          return caber({ paciente: c.paciente!.registro.nome, documentos: c.documentos, ...(c.avisos?.length ? { avisos: c.avisos } : {}), pronto: c.documentos.every((d) => !d.recusas?.length) });
         },
       }),
       memoria: tool({
