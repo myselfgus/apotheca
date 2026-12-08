@@ -62,8 +62,40 @@ export function concentracaoDaEmbalagem(emb?: string | null): string {
   return /\//.test(base) || !vol ? base : `${base} em ${vol[1]} mL`;
 }
 
+/** Nome do princípio ativo sem dose, unidade e forma ("propionato de testosterona 30 mg" → "propionato de testosterona"). */
+const soNome = (x: string) => norm(x).replace(/[^a-z0-9,. ]/g, " ").split(/\s+/)
+  .filter((w) => w && !/^\d/.test(w) && !["mg", "ml", "mcg", "g", "ui", "%", "por", "solucao", "injetavel", "comprimido", "capsula", "ampola"].includes(w)).join(" ");
+
+/** Associação pedida pelos componentes ("A 30 mg + B 60 mg + ..."): produtos que têm todos eles. */
+async function buscarAssociacao(env: Env, partes: string[], limite: number): Promise<Apresentacao[]> {
+  const nomes = partes.map(soNome).filter(Boolean);
+  if (nomes.length < 2) return [];
+  const cond = nomes.map((_, i) => `SELECT dpi.product_id FROM drug_product_ingredients dpi JOIN drug_ingredients di ON di.id = dpi.ingredient_id WHERE di.name_norm = ?${i + 1} OR di.base_moiety = ?${i + 1}`).join(" INTERSECT ");
+  const { results } = await env.CT.prepare(
+    `SELECT pr.id apresentacao_id, p.brand_name marca, pr.strength concentracao, pr.dose_form forma, pr.route via, pr.package_desc embalagem,
+            (SELECT COUNT(*) FROM drug_product_ingredients x WHERE x.product_id = p.id) n
+     FROM drug_products p JOIN drug_presentations pr ON pr.product_id = p.id
+     WHERE p.id IN (${cond}) AND (pr.valid_to IS NULL OR pr.valid_to >= date('now'))
+     ORDER BY n LIMIT ?${nomes.length + 1}`).bind(...nomes, limite).all<{ apresentacao_id: string; marca: string; concentracao: string | null; forma: string; via: string; embalagem: string; n: number }>();
+  const out: Apresentacao[] = [];
+  for (const a of results) {
+    if (a.n !== nomes.length) continue; // só a associação exata, sem componentes a mais
+    const comp = await env.CT.prepare(
+      `SELECT di.id, di.name FROM drug_product_ingredients dpi JOIN drug_ingredients di ON di.id = dpi.ingredient_id
+       WHERE dpi.product_id = (SELECT product_id FROM drug_presentations WHERE id = ?1) ORDER BY di.name`).bind(a.apresentacao_id).all<{ id: string; name: string }>();
+    const ls = await Promise.all(comp.results.map((x) => listaDoIngrediente(env, x.id)));
+    out.push({ apresentacao_id: a.apresentacao_id, ingrediente_id: comp.results[0]?.id ?? "", ingrediente: comp.results.map((x) => x.name).join(" + "), marca: a.marca,
+      concentracao: a.concentracao ?? concentracaoDaEmbalagem(a.embalagem), forma: a.forma, via: a.via, embalagem: a.embalagem, lista_344: maisRestritiva(ls) });
+  }
+  return out;
+}
+
 /** Busca apresentações pelo nome (princípio ativo ou marca) no clinical-terminology. Monofármacos vêm antes das associações. */
 export async function buscar(env: Env, termo: string, limite = 20): Promise<Apresentacao[]> {
+  if (termo.includes("+")) {
+    const assoc = await buscarAssociacao(env, termo.split("+"), limite);
+    if (assoc.length) return assoc;
+  }
   const t = norm(termo).replace(/[^a-z0-9,. ]/g, " ").split(/\s+/).filter(Boolean);
   if (!t.length) return [];
   const UNIDADES = ["mg", "ml", "mcg", "g", "ui", "%"];
@@ -113,6 +145,10 @@ export async function buscar(env: Env, termo: string, limite = 20): Promise<Apre
 
 /** Lista da Portaria 344 pelo nome do princípio ativo, quando a apresentação não pôde ser escolhida. */
 export async function listaPorNome(env: Env, nome: string): Promise<{ lista: string | null; ingrediente?: string }> {
+  if (nome.includes("+")) {
+    const partes = await Promise.all(nome.split("+").map((x) => listaPorNome(env, soNome(x))));
+    return { lista: maisRestritiva(partes.map((x) => x.lista)), ingrediente: partes.map((x) => x.ingrediente).filter(Boolean).join(" + ") || undefined };
+  }
   const n = norm(nome).split(/\s+/).filter((x) => !/^\d/.test(x)).join(" ");
   const r = await env.CT.prepare("SELECT id, name FROM drug_ingredients WHERE name_norm = ?1 OR base_moiety = ?1 ORDER BY (name_norm = ?1) DESC LIMIT 1").bind(n).first<{ id: string; name: string }>();
   if (!r) return { lista: null };
