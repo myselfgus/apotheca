@@ -39,11 +39,11 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
           const l = await listaPorNome(env, it.medicamento);
           tipo = l.lista ? tipoPorLista(l.lista) : tipoPorLista(null, { ret: await ehRet(env, l.ingrediente ?? it.medicamento) });
           item.lista_344 = l.lista;
-          rec.push({ campo: `medicamento:${it.medicamento}`, regra: ap.candidatos.length ? `Mais de uma apresentação possível: ${ap.candidatos.slice(0, 5).map((c) => `${c.marca} ${c.concentracao} ${c.forma}`).join("; ")}` : "Medicamento não encontrado no catálogo", onde_buscar: "catalogo" });
+          rec.push({ campo: `medicamento:${it.medicamento}`, regra: ap.candidatos.length ? `Mais de uma apresentação possível: ${ap.candidatos.slice(0, 5).map((c) => [c.marca, c.concentracao, c.forma].filter(Boolean).join(" ")).join("; ")}` : "Medicamento não encontrado no catálogo", onde_buscar: "catalogo" });
         } else {
           tipo = await classificar(env, ap);
           item = { ...item, apresentacao_id: ap.apresentacao_id, ingrediente_id: ap.ingrediente_id, lista_344: ap.lista_344,
-            descricao: `${ap.ingrediente} ${ap.concentracao} — ${ap.forma}${ap.marca && ap.marca.toLowerCase() !== ap.ingrediente.toLowerCase() ? ` (${ap.marca})` : ""}`, via: item.via ?? ap.via };
+            descricao: `${[ap.ingrediente, ap.concentracao].filter(Boolean).join(" ")}${ap.forma ? ` — ${ap.forma}` : ""}${ap.marca && ap.marca.toLowerCase() !== ap.ingrediente.toLowerCase() ? ` (${ap.marca})` : ""}`, via: item.via ?? ap.via };
           if (!item.dose || !item.quantidade) {
             const ant = await receitaAnterior(env, paciente.id, ap.ingrediente_id);
             if (ant) item = { ...ant, ...Object.fromEntries(Object.entries(item).filter(([, v]) => v !== undefined && v !== "")) } as ItemReceita;
