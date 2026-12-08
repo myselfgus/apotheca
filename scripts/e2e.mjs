@@ -107,6 +107,9 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     const t = await fetch(`${u.origin}${u.pathname.replace(/login$/, "token")}?session_id=invalida`);
     ok("SNCR recusa sessão inválida com 401", t.status === 401, t.status);
   }
+  const cod = r2?.documentos?.[0]?.codigo;
+  const pv = await fetch(`${BASE}/d/${cod}`);
+  ok("documento não assinado não aparece na verificação pública", /não encontrado/i.test(await pv.text()), pv.status);
   const ses = await codigo(tok, fc, `async () => await codemode.sessao()`);
   if (!ses?.provedor_configurado) {
     ok("sessão de assinatura informa provedor não configurado", ses && ses.provedor_configurado === false && ses.esperando >= 1, ses);
@@ -134,9 +137,6 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     ok("verificação pública mostra documento válido sem expor o nome do paciente", /Válido/.test(pv) && !/Maria Verificação/.test(pv));
   }
 
-  const cod = r2?.documentos?.[0]?.codigo;
-  const pv = await fetch(`${BASE}/d/${cod}`);
-  ok("documento não assinado não aparece na verificação pública", /não encontrado/i.test(await pv.text()), pv.status);
 
   const a = await fetch(`${BASE}/a2a`, { method: "POST", headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "SendMessage", params: { message: { messageId: `${chave}-a2a`, role: "ROLE_USER", parts: [{ text: "Encaminhamento para neurologia de Maria Verificação Teste CPF 11144477735 por cefaleia crônica refratária." }] } } }) });
   const aj = await a.json();
