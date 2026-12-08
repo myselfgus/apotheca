@@ -1,0 +1,4 @@
+{
+  "extends": "./node_modules/agents/agents.tsconfig.json",
+  "include": ["src", "test"]
+}

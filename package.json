@@ -1,5 +1,5 @@
 {
-  "name": "replace-project-slug",
+  "name": "apotheca",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,5 +15,13 @@
     "typescript": "latest",
     "vitest": "latest",
     "wrangler": "latest"
+  },
+  "dependencies": {
+    "@cloudflare/codemode": "^0.5.7",
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
+    "agents": "^0.35.0",
+    "asn1js": "^4.1.0",
+    "pdf-lib": "^1.17.1",
+    "pkijs": "^4.0.1"
   }
 }
