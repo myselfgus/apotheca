@@ -10,7 +10,7 @@
     "SNCR_BASE": "https://sncr-api.hmg.apps.anvisa.gov.br/api/v1",
     "PSC_BASE": "",
     "PSC_CLIENT_ID": "",
-    "MANTENEDORA_CNPJ": "",
+    "MANTENEDORA_CNPJ": "54252646000195",
     "MODELO_INTERPRETACAO": "@cf/zai-org/glm-5.3",
     "RNDS_ATIVO": "false",
     "EMAIL_REMETENTE": "documentos@drgustavomendes.com"
