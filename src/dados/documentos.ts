@@ -7,6 +7,14 @@ export function novoCodigo(n = 10): string {
   const b = crypto.getRandomValues(new Uint8Array(n));
   return [...b].map((x) => ALFABETO[x % ALFABETO.length]).join("");
 }
+/** 6 dígitos, distribuição uniforme (descarta valores acima do maior múltiplo de 10^6). */
+export function novoAcesso(): string {
+  const limite = Math.floor(0x100000000 / 1e6) * 1e6;
+  for (;;) {
+    const [x] = crypto.getRandomValues(new Uint32Array(1));
+    if (x < limite) return String(x % 1e6).padStart(6, "0");
+  }
+}
 export const novoId = (prefixo: string) => `${prefixo}_${crypto.randomUUID().replace(/-/g, "")}`;
 
 export interface LinhaDocumento {
@@ -32,7 +40,7 @@ export async function criarPedido(db: D1Database, p: { medico_id: string; pacien
 export async function criarDocumento(db: D1Database, d: { medico_id: string; paciente_id: string; pedido_id: string; tipo: TipoDocumento; registro: Omit<Registro, "documento_id" | "codigo"> }) {
   const id = novoId("doc");
   const codigo = novoCodigo();
-  const registro: Registro = { ...d.registro, documento_id: id, codigo } as Registro;
+  const registro: Registro = { ...d.registro, documento_id: id, codigo, acesso: novoAcesso() } as Registro;
   await db.prepare("INSERT INTO documentos (id, codigo, medico_id, paciente_id, pedido_id, tipo, registro_json) VALUES (?,?,?,?,?,?,?)")
     .bind(id, codigo, d.medico_id, d.paciente_id, d.pedido_id, d.tipo, JSON.stringify(registro)).run();
   if (registro.itens?.length) {

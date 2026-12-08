@@ -9,7 +9,7 @@ import { interpretarPedido, type PedidoEstruturado } from "../ia/interpretar";
 import { SessaoExpirada, pedirLote, trocarSessao, urlLogin } from "../sncr/cliente";
 import { LIMIAR, precisaRepor, receberLote, reservar, saldo } from "../sncr/estoque";
 import { AutorizacaoExpirada, assinarHashes, pkce, trocarCodigo, urlAutorizacao } from "../assinatura/psc";
-import { assinarHash as assinarComA1, lerP12, type TitularA1 } from "../assinatura/a1";
+import { assinarHash as assinarComA1, lerP12, POLITICA_PADES_AD_RB, type ModoAssinatura, type TitularA1 } from "../assinatura/a1";
 import { validar } from "../validador";
 import { montar } from "./montagem";
 import type { PacienteAgent } from "./paciente";
@@ -218,10 +218,10 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
   }
 
   /** Assina o hash do PDF: com o A1 instalado, na hora; senão, com o certificado em nuvem. */
-  async assinar(documento_id: string, hashBase64: string): Promise<{ cms: string } | Pendencia> {
+  async assinar(documento_id: string, hashBase64: string, modo: ModoAssinatura = ""): Promise<{ cms: string } | Pendencia> {
     if (this.state.a1 && new Date(this.state.a1.titular.valido_ate).getTime() > Date.now()) {
       const a = JSON.parse(await decifrar(await this.segredo(), this.state.a1.cifrado)) as { pkcs8: string; cadeia: string[] };
-      return { cms: await assinarComA1(a, hashBase64) };
+      return { cms: await assinarComA1(a, hashBase64, new Date(), { politica: modo ? POLITICA_PADES_AD_RB : null }) };
     }
     const token = await this.token(this.state.psc);
     if (token) {

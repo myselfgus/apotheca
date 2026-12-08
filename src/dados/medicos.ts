@@ -3,7 +3,7 @@ import { sha256Hex } from "./eventos";
 
 export interface LinhaMedico {
   id: string; cpf: string; nome: string; conselho: string; uf: string; numero: string; rqe: string | null; especialidade: string | null;
-  email: string | null; locais_json: string; chave_hash: string | null;
+  email: string | null; locais_json: string; chave_hash: string | null; tratamento?: string | null;
 }
 export const idMedico = (conselho: string, uf: string, numero: string) => `${conselho.toUpperCase()}-${uf.toUpperCase()}-${numero.replace(/\D/g, "")}`;
 
@@ -15,7 +15,7 @@ export function prescritor(m: LinhaMedico, local = 0): Prescritor {
   const locais = JSON.parse(m.locais_json || "[]") as Prescritor["local"][];
   return {
     id: m.id, cpf: m.cpf, nome: m.nome, conselho: m.conselho, uf: m.uf, numero: m.numero,
-    rqe: m.rqe ?? undefined, especialidade: m.especialidade ?? undefined, local: locais[local] ?? locais[0] ?? { endereco: "" },
+    rqe: m.rqe ?? undefined, especialidade: m.especialidade ?? undefined, tratamento: m.tratamento ?? undefined, local: locais[local] ?? locais[0] ?? { endereco: "" },
   };
 }
 

@@ -3,7 +3,7 @@ import type { Env } from "./env";
 import { mcpHandler } from "./acesso/mcp";
 import { a2a, cartaoAgente } from "./acesso/a2a";
 import { autorizar, certificado, retornoAssinatura, retornoSncr } from "./acesso/paginas";
-import { verificacao } from "./entrega";
+import { arquivoValidador, preflight, validacaoComCodigo, verificacao } from "./entrega";
 
 export { MedicoAgent } from "./agentes/medico";
 export { PacienteAgent } from "./agentes/paciente";
@@ -32,8 +32,12 @@ const site = {
     if (p === "/certificado") return certificado(request, env);
     const sncr = /^\/entrar\/sncr\/([^/]+)\/([0-9a-f-]{36})$/.exec(p);
     if (sncr) return retornoSncr(env, decodeURIComponent(sncr[1]), sncr[2], url);
-    const d = /^\/d\/([A-Z0-9]{6,16})$/i.exec(p);
-    if (d) return verificacao(env, d[1], url);
+    const arq = /^\/d\/([A-Z0-9]{6,16})\/arquivo\/([0-9a-f]{32})(?:\.pdf)?$/i.exec(p);
+    if (arq) return request.method === "OPTIONS" ? preflight() : arquivoValidador(env, arq[1], arq[2]);
+    const v = /^\/d\/([A-Z0-9]{6,16})\/(\d{6})(\/pdf)?\/?$/i.exec(p);
+    if (v) return request.method === "OPTIONS" ? preflight() : validacaoComCodigo(env, v[1], v[2], url, request, !!v[3]);
+    const d = /^\/d\/([A-Z0-9]{6,16})\/?$/i.exec(p);
+    if (d) return request.method === "OPTIONS" ? preflight() : verificacao(env, d[1], url, request);
     return new Response("não encontrado", { status: 404 });
   },
 };

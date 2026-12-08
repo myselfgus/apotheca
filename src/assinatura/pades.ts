@@ -9,11 +9,11 @@ const latin1 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i 
 const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 
 /** Acrescenta campo de assinatura com espaço reservado e devolve o hash SHA-256 dos intervalos assinados. */
-export async function prepararPdf(entrada: Uint8Array, p: { nome: string; motivo: string; local?: string }): Promise<PdfPreparado> {
+export async function prepararPdf(entrada: Uint8Array, p: { nome: string; motivo: string; local?: string; filtro?: { Filter: string; SubFilter: string } }): Promise<PdfPreparado> {
   const doc = await PDFDocument.load(entrada);
   const ctx = doc.context;
   const sig = ctx.obj({
-    Type: "Sig", Filter: "Adobe.PPKLite", SubFilter: "ETSI.CAdES.detached",
+    Type: "Sig", Filter: p.filtro?.Filter ?? "Adobe.PPKLite", SubFilter: p.filtro?.SubFilter ?? "ETSI.CAdES.detached",
     ByteRange: PDFArray.withContext(ctx),
     Contents: PDFHexString.of("0".repeat(TAMANHO_ASSINATURA * 2)),
     Name: PDFString.of(p.nome), Reason: PDFString.of(p.motivo), M: PDFString.fromDate(new Date()),

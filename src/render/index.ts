@@ -1,8 +1,19 @@
-import { PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { LineCapStyle, PDFDocument, PDFName, PDFString, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+import qrcode from "qrcode-generator";
 import { NOME_TIPO, NOTIFICACOES, OID_CNES, OID_CPF_PACIENTE, OID_TIPO, type Registro } from "../dominio/tipos";
+import * as F from "./fontes";
 
 const A4: [number, number] = [595.28, 841.89];
-const M = 42;
+const M = 48;
+const LARGURA = A4[0] - 2 * M;
+
+// Cores do site (Filete): tinta, tinta apagada, linha, os três fios e o topázio do Apotheca.
+const TINTA = rgb(10 / 255, 10 / 255, 10 / 255);
+const APAGADA = rgb(82 / 255, 82 / 255, 91 / 255);
+const LINHA = rgb(228 / 255, 228 / 255, 231 / 255);
+const FIOS: RGB[] = [rgb(45 / 255, 91 / 255, 138 / 255), rgb(178 / 255, 79 / 255, 55 / 255), rgb(138 / 255, 109 / 255, 18 / 255)];
+const TOPAZIO = rgb(135 / 255, 88 / 255, 6 / 255);
 
 const extenso = (n: number): string => {
   const u = ["zero","um","dois","três","quatro","cinco","seis","sete","oito","nove","dez","onze","doze","treze","quatorze","quinze","dezesseis","dezessete","dezoito","dezenove"];
@@ -19,17 +30,56 @@ export function quantidadePorExtenso(q: string): string {
   return q.replace(/^(\d+)(?![\d\s]*\()/, (_, n) => `${n} (${extenso(+n)})`);
 }
 
-const dataBr = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
+const dataBr = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+const horaBr = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
 const soData = (iso: string) => new Date(iso.length === 10 ? iso + "T12:00:00-03:00" : iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
-const endereco = (e?: Registro["paciente"]["endereco"]) => e ? [e.logradouro && `${e.logradouro}, ${e.numero}`, e.complemento, e.bairro, e.cidade && `${e.cidade}/${e.uf}`, e.cep && `CEP ${e.cep}`].filter(Boolean).join(" — ") : "";
+const endereco = (e?: Registro["paciente"]["endereco"]) => e ? [e.logradouro && `${e.logradouro}, ${e.numero}`, e.complemento, e.bairro, e.cidade && `${e.cidade}/${e.uf}`, e.cep && `CEP ${e.cep}`].filter(Boolean).join(" · ") : "";
 const mascaraCpf = (c?: string) => c ? c.replace(/\D/g, "").replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : "";
+const PROFISSAO: Record<string, string> = { CRM: "Médico", CRO: "Cirurgião-dentista", CRMV: "Médico-veterinário", COREN: "Enfermeiro" };
+const de64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+/** Taça de Hígia do Apotheca (viewBox 6.3 2.4 11.4 18.3), em traço. */
+const TACA = ["M7 10.5h10a5 5 0 0 1-10 0Z", "M12 15.5V20", "M9 20h6", "M13.6 3.2c-1.1-.5-2.4.1-2.4 1.2 0 1.5 2.3 1.4 2.3 2.9 0 1-.9 1.7-2 1.6"];
+
+interface Fontes {
+  nomeFino: PDFFont; nome: PDFFont; rotulo: PDFFont; rotuloForte: PDFFont;
+  titulo: PDFFont; texto: PDFFont; textoForte: PDFFont; numero: PDFFont; numeroForte: PDFFont;
+}
+
+async function carregarFontes(doc: PDFDocument): Promise<Fontes> {
+  doc.registerFontkit(fontkit);
+  const e = (b: string) => doc.embedFont(de64(b), { subset: true });
+  const [nomeFino, nome, rotulo, rotuloForte, titulo, texto, textoForte, numero, numeroForte] = await Promise.all([
+    e(F.LEXEND_150), e(F.LEXEND_200), e(F.LEXEND_300), e(F.LEXEND_500), e(F.COMMISSIONER_300),
+    e(F.NUNITO_400), e(F.NUNITO_700), e(F.FAMILJEN_400), e(F.FAMILJEN_500),
+  ]);
+  return { nomeFino, nome, rotulo, rotuloForte, titulo, texto, textoForte, numero, numeroForte };
+}
+
+/** Troca o que a fonte não tem por equivalente simples, para nada sair como quadrado vazio. */
+const TROCAS: Record<string, string> = { "≤": "<=", "≥": ">=", "→": "->", "←": "<-", "×": "x", "−": "-", "’": "'", "‘": "'", "“": '"', "”": '"', "…": "...", "\t": " " };
+function limpar(t: string, f: PDFFont): string {
+  const tem = new Set(f.getCharacterSet());
+  return [...t.normalize("NFC")].map((c) => (tem.has(c.codePointAt(0)!) || c === "\n" ? c : TROCAS[c] ?? "?")).join("");
+}
 
 class Escritor {
   y = A4[1] - M;
-  constructor(public doc: PDFDocument, public pagina: PDFPage, public f: PDFFont, public fb: PDFFont) {}
+  pagina: PDFPage;
+  constructor(public doc: PDFDocument, public f: Fontes) { this.pagina = doc.addPage(A4); marcaDagua(this.pagina); }
+
+  /** Texto com espaçamento entre letras (em fração do tamanho, como letter-spacing em em). */
+  larguraEspacada(t: string, fonte: PDFFont, tam: number, esp = 0) {
+    return fonte.widthOfTextAtSize(t, tam) + Math.max(0, [...t].length - 1) * esp * tam;
+  }
+  escrever(t: string, x: number, y: number, fonte: PDFFont, tam: number, cor: RGB, esp = 0, pagina = this.pagina) {
+    t = limpar(t, fonte);
+    if (!esp) { pagina.drawText(t, { x, y, size: tam, font: fonte, color: cor }); return; }
+    for (const c of t) { pagina.drawText(c, { x, y, size: tam, font: fonte, color: cor }); x += fonte.widthOfTextAtSize(c, tam) + esp * tam; }
+  }
   linhas(texto: string, tam: number, fonte: PDFFont, largura: number): string[] {
     const out: string[] = [];
-    for (const par of texto.split("\n")) {
+    for (const par of limpar(texto, fonte).split("\n")) {
       let atual = "";
       for (const p of par.split(" ")) {
         const t = atual ? `${atual} ${p}` : p;
@@ -39,87 +89,216 @@ class Escritor {
     }
     return out;
   }
-  texto(t: string, o: { tam?: number; negrito?: boolean; x?: number; largura?: number; cor?: number } = {}) {
-    const tam = o.tam ?? 10, fonte = o.negrito ? this.fb : this.f, x = o.x ?? M, largura = o.largura ?? A4[0] - x - M;
-    for (const l of this.linhas(t, tam, fonte, largura)) {
-      if (this.y < M + 60) { this.pagina = this.doc.addPage(A4); this.y = A4[1] - M; }
-      this.pagina.drawText(l, { x, y: this.y - tam, size: tam, font: fonte, color: rgb(o.cor ?? 0, o.cor ?? 0, o.cor ?? 0) });
-      this.y -= tam * 1.35;
+  novaPagina() { this.pagina = this.doc.addPage(A4); marcaDagua(this.pagina); this.y = A4[1] - M; }
+  garantir(altura: number) { if (this.y - altura < M + 24) this.novaPagina(); }
+  paragrafo(t: string, o: { fonte?: PDFFont; tam?: number; x?: number; cor?: RGB; entrelinha?: number } = {}) {
+    const fonte = o.fonte ?? this.f.texto, tam = o.tam ?? 10.5, x = o.x ?? M, cor = o.cor ?? TINTA;
+    const passo = tam * (o.entrelinha ?? 1.45);
+    for (const l of this.linhas(t, tam, fonte, A4[0] - M - x)) {
+      this.garantir(passo);
+      this.pagina.drawText(l, { x, y: this.y - tam, size: tam, font: fonte, color: cor });
+      this.y -= passo;
     }
   }
-  espaco(n = 8) { this.y -= n; }
-  regua() { this.pagina.drawLine({ start: { x: M, y: this.y }, end: { x: A4[0] - M, y: this.y }, thickness: 0.6, color: rgb(0.6, 0.6, 0.6) }); this.y -= 8; }
-  caixa(titulo: string, linhas: string[]) {
-    this.texto(titulo.toUpperCase(), { tam: 8, negrito: true, cor: 0.35 });
-    for (const l of linhas.filter(Boolean)) this.texto(l, { tam: 10 });
-    this.espaco(6);
+  rotulo(t: string) {
+    this.garantir(28);
+    this.escrever(t.toUpperCase(), M, this.y - 7.5, this.f.rotuloForte, 7.5, APAGADA, 0.08);
+    this.y -= 15;
   }
+  espaco(n = 8) { this.y -= n; }
+  regua(y = this.y, pagina = this.pagina) { pagina.drawLine({ start: { x: M, y }, end: { x: A4[0] - M, y }, thickness: 0.6, color: LINHA }); }
+}
+
+/** Taça do Apotheca bem clara no fundo da página, centrada um pouco abaixo do meio. */
+function marcaDagua(p: PDFPage) {
+  const esc = 15.5, alt = 18.3 * esc, larg = 11.4 * esc;
+  const x = (A4[0] - larg) / 2 - 6.3 * esc, yTopo = A4[1] / 2 + alt / 2 - 40;
+  for (const d of TACA) p.drawSvgPath(d, { x, y: yTopo + 2.4 * esc, scale: esc, borderColor: TOPAZIO, borderWidth: 0.55, borderOpacity: 0.06, borderLineCap: LineCapStyle.Round });
+}
+
+/** Área clicável (link) num retângulo da página. */
+function link(doc: PDFDocument, p: PDFPage, x: number, y: number, w: number, h: number, url: string) {
+  const ctx = doc.context;
+  const a = ctx.register(ctx.obj({ Type: "Annot", Subtype: "Link", Rect: [x, y, x + w, y + h], Border: [0, 0, 0], F: 4, A: { Type: "Action", S: "URI", URI: PDFString.of(url) } }));
+  p.node.set(PDFName.of("Annots"), ctx.obj([...(p.node.Annots()?.asArray() ?? []), a]));
+}
+
+/** Fio do cabeçalho: cinza na maior parte e, no fim, os três fios de luz do site (azul, terracota, ocre). */
+function fio(p: PDFPage, y: number) {
+  const x0 = M, x1 = A4[0] - M, n = 160;
+  const mistura = (a: RGB, b: RGB, t: number) => rgb(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t);
+  const paradas: Array<[number, RGB]> = [[0, LINHA], [0.62, LINHA], [0.8, FIOS[0]], [0.92, FIOS[1]], [1, FIOS[2]]];
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    let k = 0; while (k < paradas.length - 2 && t > paradas[k + 1][0]) k++;
+    const [ta, ca] = paradas[k], [tb, cb] = paradas[k + 1];
+    const cor = mistura(ca, cb, Math.min(1, Math.max(0, (t - ta) / (tb - ta))));
+    p.drawLine({ start: { x: x0 + (x1 - x0) * (i / n), y }, end: { x: x0 + (x1 - x0) * ((i + 1) / n) + 0.2, y }, thickness: 0.7, color: cor });
+  }
+}
+
+function cabecalho(e: Escritor, r: Registro) {
+  const p = r.prescritor, f = e.f, dir = A4[0] - M;
+  const tam = 24, esp = -0.065;
+  const trat = p.tratamento ? `${p.tratamento} ` : "";
+  const wTrat = trat ? e.larguraEspacada(trat, f.nomeFino, tam, esp) : 0;
+  const wNome = e.larguraEspacada(p.nome, f.nome, tam, esp);
+  const yNome = e.y - tam;
+  if (trat) e.escrever(trat, dir - wNome - wTrat, yNome, f.nomeFino, tam, APAGADA, esp);
+  e.escrever(p.nome, dir - wNome, yNome, f.nome, tam, TINTA, esp);
+  const yFio = yNome - 12;
+  fio(e.pagina, yFio);
+  const prof = [PROFISSAO[p.conselho] ?? "", p.especialidade ?? ""].filter(Boolean).join(" · ");
+  let y = yFio - 17;
+  if (prof) { e.escrever(prof, dir - e.larguraEspacada(prof, f.rotulo, 12, 0.01), y, f.rotulo, 12, APAGADA, 0.01); y -= 15; }
+  const reg = `${p.conselho} ${p.numero}/${p.uf}${p.rqe ? ` · RQE ${p.rqe}` : ""}`;
+  e.escrever(reg, dir - e.larguraEspacada(reg, f.numero, 10, 0.06), y, f.numero, 10, APAGADA, 0.06);
+  y -= 13;
+  const local = [p.local.nome, p.local.endereco, p.local.telefone].filter(Boolean).join(" · ");
+  if (local) for (const l of e.linhas(local, 8, f.texto, LARGURA * 0.75)) {
+    e.escrever(l, dir - f.texto.widthOfTextAtSize(l, 8), y, f.texto, 8, APAGADA);
+    y -= 10.5;
+  }
+  if (p.local.cnes) { const c = `CNES ${p.local.cnes}`; e.escrever(c, dir - f.texto.widthOfTextAtSize(c, 8), y, f.texto, 8, APAGADA); y -= 10.5; }
+  e.y = y - 22;
+}
+
+/** QR code em vetor (módulos pretos agrupados por linha). */
+function desenharQr(p: PDFPage, conteudo: string, x: number, y: number, lado: number) {
+  const q = qrcode(0, "M");
+  q.addData(conteudo);
+  q.make();
+  const n = q.getModuleCount(), m = lado / n;
+  for (let l = 0; l < n; l++) {
+    let c = 0;
+    while (c < n) {
+      if (!q.isDark(l, c)) { c++; continue; }
+      const ini = c; while (c < n && q.isDark(l, c)) c++;
+      p.drawRectangle({ x: x + ini * m, y: y + lado - (l + 1) * m, width: (c - ini) * m + 0.05, height: m + 0.05, color: rgb(0, 0, 0) });
+    }
+  }
+}
+
+function marcaApotheca(e: Escritor, p: PDFPage, xDir: number, yBase: number) {
+  const tam = 11, esc = 0.78;
+  const w = e.larguraEspacada("Apotheca", e.f.nome, tam, -0.065);
+  const xTexto = xDir - w;
+  e.escrever("Apotheca", xTexto, yBase, e.f.nome, tam, TINTA, -0.065, p);
+  const altura = 18.3 * esc, xTaca = xTexto - 11.4 * esc - 5;
+  for (const d of TACA) p.drawSvgPath(d, { x: xTaca - 6.3 * esc, y: yBase - 2.5 + altura + 2.4 * esc, scale: esc, borderColor: TOPAZIO, borderWidth: 1.15, borderLineCap: LineCapStyle.Round });
+}
+
+/** Endereço da página de validação: com o código de acesso no caminho, abre direto pelo QR ou por um toque. */
+export const urlValidacao = (baseUrl: string, r: Pick<Registro, "codigo" | "acesso">) => `${baseUrl}/d/${r.codigo}${r.acesso ? `/${r.acesso}` : ""}`;
+
+/** Rodapé fixo no pé da última página: QR, código de acesso, emissão e a marca do Apotheca. */
+function rodape(e: Escritor, r: Registro, baseUrl: string) {
+  const ALTURA = 124;
+  if (e.y - ALTURA < M) e.novaPagina();
+  const p = e.pagina, f = e.f;
+  const topo = M + ALTURA;
+  e.regua(topo, p);
+  const url = urlValidacao(baseUrl, r);
+  const lado = 82, xQr = M, yQr = topo - 14 - lado;
+  desenharQr(p, url, xQr, yQr, lado);
+  link(e.doc, p, xQr, yQr, lado, lado, url);
+
+  const x = xQr + lado + 16, largura = A4[0] - M - x;
+  let y = topo - 16;
+  if (r.acesso) {
+    e.escrever("CÓDIGO DE ACESSO", x, y - 7, f.rotuloForte, 7, APAGADA, 0.08, p);
+    y -= 11;
+    e.escrever(`${r.acesso.slice(0, 3)} ${r.acesso.slice(3)}`, x, y - 20, f.numeroForte, 20, TINTA, 0.06, p);
+    y -= 28;
+  }
+  const curto = url.replace(/^https?:\/\//, "");
+  const instrucao = `Aponte a câmera do celular para o QR code, ou toque nele, para ver a validação deste documento em ${curto}. Na farmácia, o QR também pode ser lido no validar.iti.gov.br ou no aplicativo Validar QR Code, informando o código de acesso.`;
+  for (const l of e.linhas(instrucao, 8, f.texto, largura)) {
+    p.drawText(l, { x, y: y - 8, size: 8, font: f.texto, color: APAGADA });
+    if (l.includes(curto.slice(0, 20))) link(e.doc, p, x, y - 10, largura, 10.5, url);
+    y -= 10.5;
+  }
+  y -= 3;
+  const quem = `${r.prescritor.tratamento ? r.prescritor.tratamento + " " : ""}${r.prescritor.nome}`;
+  const emissao = `Emitido em ${dataBr(r.emitido_em)}, às ${horaBr(r.emitido_em)} (horário de Brasília), por ${quem}, com assinatura digital ICP-Brasil.`;
+  for (const l of e.linhas(emissao, 8, f.texto, largura)) { p.drawText(l, { x, y: y - 8, size: 8, font: f.texto, color: APAGADA }); y -= 10.5; }
+
+  marcaApotheca(e, p, A4[0] - M, M - 2);
+  e.escrever(`Documento ${r.codigo}`, M, M - 2, f.numero, 7.5, APAGADA, 0.04, p);
 }
 
 export async function renderizar(r: Registro, baseUrl: string): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const f = await doc.embedFont(StandardFonts.Helvetica), fb = await doc.embedFont(StandardFonts.HelveticaBold);
-  const e = new Escritor(doc, doc.addPage(A4), f, fb);
+  const f = await carregarFontes(doc);
+  const e = new Escritor(doc, f);
   const p = r.prescritor, pac = r.paciente;
   const controlado = NOTIFICACOES.includes(r.tipo) || r.tipo === "RCE" || r.tipo === "RET";
 
-  e.texto(NOME_TIPO[r.tipo], { tam: 15, negrito: true });
-  if (r.sncr?.numero) e.texto(`Número: ${r.sncr.numero}`, { tam: 11, negrito: true });
-  if (NOTIFICACOES.includes(r.tipo) || r.tipo === "RCE") e.texto("Documento eletrônico com numeração do Sistema Nacional de Controle de Receituários (SNCR/Anvisa).", { tam: 8, cor: 0.35 });
-  e.espaco(4); e.regua();
+  cabecalho(e, r);
 
-  e.caixa("Identificação do emitente", [
-    `${p.nome} — ${p.conselho} ${p.numero}/${p.uf}${p.rqe ? ` — RQE ${p.rqe}` : ""}${p.especialidade ? ` — ${p.especialidade}` : ""}`,
-    [p.local.nome, p.local.endereco, p.local.telefone].filter(Boolean).join(" — "),
-    p.local.cnes ? `CNES ${p.local.cnes}` : "",
-  ]);
+  // Título do documento
+  const tamT = 26;
+  e.escrever(NOME_TIPO[r.tipo], M, e.y - tamT, f.titulo, tamT, TINTA, -0.02);
+  e.y -= tamT + 8;
+  if (r.sncr?.numero) {
+    e.escrever(`Número ${r.sncr.numero}`, M, e.y - 11, f.numeroForte, 11, TINTA, 0.04);
+    e.y -= 16;
+  }
+  if (NOTIFICACOES.includes(r.tipo) || r.tipo === "RCE")
+    e.paragrafo("Documento eletrônico com numeração do Sistema Nacional de Controle de Receituários (SNCR/Anvisa).", { tam: 8, cor: APAGADA });
+  e.espaco(14);
+
+  // Paciente
+  e.rotulo("Paciente");
+  e.paragrafo(pac.nome, { fonte: f.textoForte, tam: 12.5 });
   const idade = pac.nascimento ? Math.floor((Date.now() - new Date(pac.nascimento).getTime()) / 31557600000) : null;
-  e.caixa("Paciente", [
-    pac.nome,
-    [pac.cpf && `CPF ${mascaraCpf(pac.cpf)}`, pac.cns && `CNS ${pac.cns}`].filter(Boolean).join(" — "),
-    [idade !== null && r.tipo === "RET" ? `${idade} anos` : "", r.tipo === "RET" || r.tipo === "NRR" || r.tipo === "NRT" ? (pac.sexo === "F" ? "Sexo feminino" : pac.sexo === "M" ? "Sexo masculino" : "") : ""].filter(Boolean).join(" — "),
+  const dados = [
+    [pac.cpf && `CPF ${mascaraCpf(pac.cpf)}`, pac.cns && `CNS ${pac.cns}`].filter(Boolean).join(" · "),
+    [idade !== null && r.tipo === "RET" ? `${idade} anos` : "", r.tipo === "RET" || r.tipo === "NRR" || r.tipo === "NRT" ? (pac.sexo === "F" ? "Sexo feminino" : pac.sexo === "M" ? "Sexo masculino" : "") : ""].filter(Boolean).join(" · "),
     controlado ? endereco(pac.endereco) : "",
-    pac.responsavel ? `Responsável: ${pac.responsavel.nome}${pac.responsavel.cpf ? ` — CPF ${mascaraCpf(pac.responsavel.cpf)}` : ""}` : "",
-  ]);
-  e.regua();
+    pac.responsavel ? `Responsável: ${pac.responsavel.nome}${pac.responsavel.cpf ? ` · CPF ${mascaraCpf(pac.responsavel.cpf)}` : ""}` : "",
+  ].filter(Boolean);
+  for (const d of dados) e.paragrafo(d, { tam: 9.5, cor: APAGADA });
+  e.espaco(16);
 
   if (r.itens?.length) {
-    e.texto(r.tipo === "RECEITA_SIMPLES" ? "Prescrição" : "Prescrição", { tam: 8, negrito: true, cor: 0.35 });
+    e.rotulo("Prescrição");
     r.itens.forEach((it, i) => {
-      e.texto(`${i + 1}. ${it.descricao}${it.via ? ` — uso ${it.via}` : ""}`, { negrito: true, tam: 11 });
+      e.garantir(48);
+      const n = `${i + 1}.`;
+      e.escrever(n, M, e.y - 11.5, f.numeroForte, 11, TINTA);
+      e.paragrafo(`${it.descricao}${it.via ? ` · uso ${it.via}` : ""}`, { fonte: f.textoForte, tam: 11.5, x: M + 18 });
       const q = it.quantidade ? (controlado ? quantidadePorExtenso(it.quantidade) : it.quantidade) : "";
-      if (q) e.texto(`Quantidade: ${q}`, { x: M + 14 });
+      if (q) e.paragrafo(`Quantidade: ${q}`, { x: M + 18, tam: 10.5 });
       const poso = [it.dose, it.frequencia, it.duracao_dias ? `por ${it.duracao_dias} dias` : ""].filter(Boolean).join(", ");
-      if (poso) e.texto(poso, { x: M + 14 });
-      if (it.instrucoes) e.texto(it.instrucoes, { x: M + 14 });
-      e.espaco(6);
+      if (poso) e.paragrafo(poso, { x: M + 18, tam: 10.5 });
+      if (it.instrucoes) e.paragrafo(it.instrucoes, { x: M + 18, tam: 10.5, cor: APAGADA });
+      e.espaco(10);
     });
   }
-  if (r.exames?.length) { e.texto("Exames solicitados", { tam: 8, negrito: true, cor: 0.35 }); r.exames.forEach((x) => e.texto(`• ${x}`)); e.espaco(6); }
-  if (r.motivo && r.tipo !== "ATESTADO_AFASTAMENTO") e.texto(`Indicação clínica: ${r.motivo.sistema} ${r.motivo.codigo}${r.motivo.descricao ? ` — ${r.motivo.descricao}` : ""}`);
+  if (r.exames?.length) { e.rotulo("Exames solicitados"); r.exames.forEach((x) => e.paragrafo(`•  ${x}`, { tam: 10.5 })); e.espaco(10); }
+  if (r.motivo && r.tipo !== "ATESTADO_AFASTAMENTO") e.paragrafo(`Indicação clínica: ${r.motivo.sistema} ${r.motivo.codigo}${r.motivo.descricao ? ` · ${r.motivo.descricao}` : ""}`, { tam: 10 });
   if (r.tipo === "ATESTADO_AFASTAMENTO" && r.afastamento) {
-    e.texto(`Atesto, para os devidos fins, que ${pac.nome} esteve sob meus cuidados e necessita de ${r.afastamento.dias} (${extenso(r.afastamento.dias)}) dia(s) de afastamento de suas atividades a partir de ${soData(r.afastamento.inicio)}.`, { tam: 11 });
-    if (r.motivo) e.texto(`CID-10: ${r.motivo.codigo} (informado com autorização do paciente).`);
+    e.paragrafo(`Atesto, para os devidos fins, que ${pac.nome} esteve sob meus cuidados e necessita de ${r.afastamento.dias} (${extenso(r.afastamento.dias)}) dia(s) de afastamento de suas atividades a partir de ${soData(r.afastamento.inicio)}.`, { tam: 11.5, entrelinha: 1.6 });
+    if (r.motivo) e.paragrafo(`CID-10: ${r.motivo.codigo} (informado com autorização do paciente).`, { tam: 10 });
   }
   if (r.tipo === "DECLARACAO_COMPARECIMENTO" && r.comparecimento)
-    e.texto(`Declaro que ${pac.nome} compareceu a atendimento médico em ${soData(r.comparecimento.data)}, das ${r.comparecimento.inicio} às ${r.comparecimento.fim}.`, { tam: 11 });
-  if (r.destino) e.texto(`Encaminho a: ${r.destino}`, { negrito: true, tam: 11 });
-  if (r.texto) { e.espaco(4); e.texto(r.texto, { tam: 11 }); }
+    e.paragrafo(`Declaro que ${pac.nome} compareceu a atendimento médico em ${soData(r.comparecimento.data)}, das ${r.comparecimento.inicio} às ${r.comparecimento.fim}.`, { tam: 11.5, entrelinha: 1.6 });
+  if (r.destino) { e.rotulo("Encaminhamento"); e.paragrafo(r.destino, { fonte: f.textoForte, tam: 11.5 }); e.espaco(6); }
+  if (r.texto) { e.espaco(4); e.paragrafo(r.texto, { tam: 11, entrelinha: 1.6 }); }
   if (r.tipo === "TERMO") {
-    e.espaco(10);
-    e.texto("Assinatura do paciente ou responsável: _________________________________________", { tam: 10 });
-    e.texto("O paciente assina este termo à parte, no próprio documento ou por assinatura eletrônica avançada/qualificada (RDC 1.000/2025).", { tam: 8, cor: 0.35 });
+    e.espaco(14);
+    e.paragrafo("Assinatura do paciente ou responsável: _________________________________________", { tam: 10 });
+    e.paragrafo("O paciente assina este termo à parte, no próprio documento ou por assinatura eletrônica avançada ou qualificada (RDC 1.000/2025).", { tam: 8, cor: APAGADA });
   }
-  if (r.substitui) e.texto(`Este documento substitui o documento ${r.substitui}.`, { tam: 9, cor: 0.35 });
-
-  e.espaco(12); e.regua();
-  e.texto(`Emitido em ${dataBr(r.emitido_em)} (horário de Brasília) por ${p.nome}, com assinatura eletrônica qualificada ICP-Brasil.`, { tam: 9 });
-  e.texto(`Código de verificação: ${r.codigo} — ${baseUrl}/d/${r.codigo}`, { tam: 9 });
-  e.texto("Validação da assinatura: https://validar.iti.gov.br", { tam: 9 });
+  if (r.substitui) e.paragrafo(`Este documento substitui o documento ${r.substitui}.`, { tam: 9, cor: APAGADA });
   if (NOTIFICACOES.includes(r.tipo) || r.tipo === "RCE") {
-    e.espaco(6);
-    e.caixa("Identificação do comprador / Identificação do fornecedor", ["Preenchido pela farmácia na dispensação."]);
+    e.espaco(14);
+    e.rotulo("Identificação do comprador / Identificação do fornecedor");
+    e.paragrafo("Preenchido pela farmácia na dispensação.", { tam: 9.5, cor: APAGADA });
   }
+
+  rodape(e, r, baseUrl);
 
   // Metadados ITI de documento de saúde e registro estruturado anexo.
   const info = (doc as unknown as { getInfoDict(): import("pdf-lib").PDFDict }).getInfoDict();
@@ -133,7 +312,7 @@ export async function renderizar(r: Registro, baseUrl: string): Promise<Uint8Arr
   doc.setAuthor(p.nome);
   doc.setProducer("Apotheca");
   doc.setCreationDate(new Date(r.emitido_em));
-  const { assinatura: _a, ...semAssinatura } = r;
+  const { assinatura: _a, acesso: _c, ...semAssinatura } = r;
   await doc.attach(new TextEncoder().encode(JSON.stringify(semAssinatura, null, 2)), "registro.json", {
     mimeType: "application/json", description: "Registro estruturado do documento", creationDate: new Date(r.emitido_em),
   });

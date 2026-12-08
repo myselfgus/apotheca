@@ -40,8 +40,9 @@ export function operacoes(env: Env, medico_id: string) {
     async documento(a: { id: string }) {
       const d = await doMedico(a.id);
       const ev = await env.DB.prepare("SELECT em, quem, tipo, dados_json FROM eventos WHERE documento_id = ? ORDER BY id").bind(d.id).all();
+      const reg = JSON.parse(d.registro_json) as Registro;
       return {
-        id: d.id, codigo: d.codigo, tipo: d.tipo, estado: d.estado, numero_sncr: d.numero_sncr, link: `${env.BASE_URL}/d/${d.codigo}`,
+        id: d.id, codigo: d.codigo, acesso: reg.acesso ?? null, tipo: d.tipo, estado: d.estado, numero_sncr: d.numero_sncr, link: `${env.BASE_URL}/d/${d.codigo}`,
         recusas: d.recusas_json ? JSON.parse(d.recusas_json) : [], registro: JSON.parse(d.registro_json), eventos: ev.results,
         cadeia_integra: await cadeiaValida(env.DB, d.id),
       };

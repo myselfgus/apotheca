@@ -65,7 +65,7 @@ export interface Endereco {
 
 export interface Prescritor {
   id: string; cpf: string; nome: string; conselho: string; uf: string; numero: string;
-  rqe?: string; especialidade?: string; local: { nome?: string; endereco: string; cnes?: string; telefone?: string };
+  rqe?: string; especialidade?: string; tratamento?: string; local: { nome?: string; endereco: string; cnes?: string; telefone?: string };
 }
 
 export interface PacienteRegistro {
@@ -81,6 +81,8 @@ export interface ItemReceita {
 export interface Registro {
   documento_id: string;
   codigo: string;
+  /** Código de 6 dígitos impresso no documento e enviado ao paciente: abre o PDF e é o _secretCode do VALIDAR (ITI). */
+  acesso?: string;
   tipo: TipoDocumento;
   pedido_id: string;
   prescritor: Prescritor;

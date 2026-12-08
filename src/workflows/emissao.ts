@@ -9,6 +9,7 @@ import { registrarEvento, sha256Hex } from "../dados/eventos";
 import { validar } from "../validador";
 import { renderizar } from "../render";
 import { embutirAssinatura, prepararPdf } from "../assinatura/pades";
+import { filtroDoModo, modoAssinatura } from "../assinatura/a1";
 import { marcarUsado } from "../sncr/estoque";
 import { avisarMedico, enviarAoPaciente, enviarRepm } from "../entrega";
 
@@ -63,17 +64,18 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
       const d = (await obterDocumento(this.env.DB, documento_id))!;
       const reg = JSON.parse(d.registro_json) as Registro;
       const pdf = await renderizar(reg, this.env.BASE_URL);
-      const p = await prepararPdf(pdf, { nome: reg.prescritor.nome, motivo: `Emissão de ${reg.tipo}`, local: reg.prescritor.local.endereco });
+      const modo = await modoAssinatura(this.env.OAUTH_KV);
+      const p = await prepararPdf(pdf, { nome: reg.prescritor.nome, motivo: `Emissão de ${reg.tipo}`, local: reg.prescritor.local.endereco, filtro: filtroDoModo(modo) });
       const chave = `pre/${documento_id}.pdf`;
       await this.env.DOCS.put(chave, p.pdf);
       if (d.estado === "validado" || d.estado === "numerado") await mudarEstado(this.env.DB, documento_id, "aguardando_assinatura", "apotheca", { hash: p.hashBase64 });
-      return { chave, byteRange: p.byteRange, hashBase64: p.hashBase64 };
+      return { chave, byteRange: p.byteRange, hashBase64: p.hashBase64, modo };
     });
 
     let cms = "";
     for (let tentativa = 0; ; tentativa++) {
       const r = await step.do(`assinar-${tentativa}`, async () => {
-        const bruto = await (await medico()).assinar(documento_id, preparado.hashBase64);
+        const bruto = await (await medico()).assinar(documento_id, preparado.hashBase64, preparado.modo ?? "");
         const res: Pendencia | { cms: string } = pendente(bruto) ? { precisa: bruto.precisa, url: bruto.url } : { cms: (bruto as { cms: string }).cms };
         if (pendente(res) && res.url && tentativa === 0) await avisarMedico(this.env, medico_id, "assinatura", res.url).catch(() => false);
         return res;

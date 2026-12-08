@@ -85,8 +85,48 @@ export function lerP12(p12: Uint8Array, senha: string): A1Lido {
   return { pkcs8: b64(pkcs8), cadeia: cadeia.map(b64), titular };
 }
 
+/**
+ * Política de assinatura PAdES AD-RB da ICP-Brasil (DOC-ICP-15.03), vigente até 02/03/2029 na LPA_PAdES.der.
+ * O hash é o SHA-256 do arquivo da política publicado pelo ITI.
+ */
+export const POLITICA_PADES_AD_RB = {
+  oid: "2.16.76.1.7.1.11.1.1",
+  hashSha256: "95752d26ca974d46675ae7fb787b606a71ea941f26b59f6b6a321f97d63b9cb1",
+  uri: "http://politicas.icpbrasil.gov.br/PA_PAdES_AD_RB_v1_1.der",
+};
+export type Politica = typeof POLITICA_PADES_AD_RB;
+
+/**
+ * Formato da assinatura PAdES, escolhido na chave "config:assinatura" do KV (muda sem publicar código):
+ * "" (padrão) = CAdES destacada sem política; "ad-rb" = com a política AD-RB; "ad-rb-pbad" = política AD-RB e o
+ * Filter/SubFilter PBAD_PAdES/PBAD.PAdES que o arquivo da política pede.
+ */
+export type ModoAssinatura = "" | "ad-rb" | "ad-rb-pbad";
+export async function modoAssinatura(kv: KVNamespace): Promise<ModoAssinatura> {
+  const v = (await kv.get("config:assinatura")) ?? "";
+  return v === "ad-rb" || v === "ad-rb-pbad" ? v : "";
+}
+export const filtroDoModo = (m: ModoAssinatura) => (m === "ad-rb-pbad" ? { Filter: "PBAD_PAdES", SubFilter: "PBAD.PAdES" } : undefined);
+
+const hexParaBytes = (h: string) => Uint8Array.from(h.match(/../g)!.map((x) => parseInt(x, 16)));
+
+/** Atributo id-aa-ets-sigPolicyId (RFC 5126): OID da política, hash do arquivo da política e a URL dela. */
+function atributoPolitica(p: Politica) {
+  return new pkijs.Attribute({ type: "1.2.840.113549.1.9.16.2.15", values: [new asn1js.Sequence({ value: [
+    new asn1js.ObjectIdentifier({ value: p.oid }),
+    new asn1js.Sequence({ value: [
+      new asn1js.Sequence({ value: [new asn1js.ObjectIdentifier({ value: "2.16.840.1.101.3.4.2.1" })] }),
+      new asn1js.OctetString({ valueHex: hexParaBytes(p.hashSha256) }),
+    ] }),
+    new asn1js.Sequence({ value: [new asn1js.Sequence({ value: [
+      new asn1js.ObjectIdentifier({ value: "1.2.840.113549.1.9.16.5.1" }),
+      new asn1js.IA5String({ value: p.uri }),
+    ] })] }),
+  ] })] });
+}
+
 /** CAdES-BES destacada sobre um hash SHA-256 já calculado: contentType, signingTime, messageDigest e signingCertificateV2. */
-export async function assinarHash(a1: { pkcs8: string; cadeia: string[] }, hashBase64: string, quando = new Date()): Promise<string> {
+export async function assinarHash(a1: { pkcs8: string; cadeia: string[] }, hashBase64: string, quando = new Date(), o: { politica?: Politica | null; horario?: boolean } = {}): Promise<string> {
   const certs = a1.cadeia.map((c) => pkijs.Certificate.fromBER(deb64(c)));
   const titular = certs[0];
   const chave = await crypto.subtle.importKey("pkcs8", deb64(a1.pkcs8), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
@@ -106,9 +146,10 @@ export async function assinarHash(a1: { pkcs8: string; cadeia: string[] }, hashB
 
   const atributos = [
     new pkijs.Attribute({ type: "1.2.840.113549.1.9.3", values: [new asn1js.ObjectIdentifier({ value: "1.2.840.113549.1.7.1" })] }),
-    new pkijs.Attribute({ type: "1.2.840.113549.1.9.5", values: [new asn1js.UTCTime({ valueDate: quando })] }),
+    ...(o.horario === false ? [] : [new pkijs.Attribute({ type: "1.2.840.113549.1.9.5", values: [new asn1js.UTCTime({ valueDate: quando })] })]),
     new pkijs.Attribute({ type: "1.2.840.113549.1.9.4", values: [new asn1js.OctetString({ valueHex: deb64(hashBase64) })] }),
     new pkijs.Attribute({ type: "1.2.840.113549.1.9.16.2.47", values: [signingCertV2] }),
+    ...(o.politica ? [atributoPolitica(o.politica)] : []),
   ];
   const signer = new pkijs.SignerInfo({
     version: 1,

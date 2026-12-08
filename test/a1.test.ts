@@ -2,9 +2,10 @@ import { describe, expect, it, beforeAll } from "vitest";
 import forge from "node-forge";
 import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
-import { assinarHash, lerP12 } from "../src/assinatura/a1";
+import { assinarHash, lerP12, POLITICA_PADES_AD_RB } from "../src/assinatura/a1";
 import { embutirAssinatura, prepararPdf } from "../src/assinatura/pades";
 import { renderizar } from "../src/render";
+import { conferirPdf } from "../src/validacao";
 import { registro } from "./apoio";
 
 const binStr = (u: Uint8Array) => { let s = ""; for (const x of u) s += String.fromCharCode(x); return s; };
@@ -66,6 +67,31 @@ describe("certificado A1", () => {
     expect(await sd.verify({ signer: 0, data: outro.buffer as ArrayBuffer, checkChain: false }).catch(() => false)).toBe(false);
     const oids = sd.signerInfos[0].signedAttrs!.attributes.map((x) => x.type);
     expect(oids).toEqual(expect.arrayContaining(["1.2.840.113549.1.9.3", "1.2.840.113549.1.9.4", "1.2.840.113549.1.9.5", "1.2.840.113549.1.9.16.2.47"]));
+  });
+  it("com a política AD-RB, leva o atributo sigPolicyId com OID, hash e URL da política", async () => {
+    const a = lerP12(ecpf, "senha-teste");
+    const dados = new TextEncoder().encode("x");
+    const hash = btoa(binStr(new Uint8Array(await crypto.subtle.digest("SHA-256", dados))));
+    const sd = new pkijs.SignedData({ schema: pkijs.ContentInfo.fromBER(deb64(await assinarHash(a, hash, new Date(), { politica: POLITICA_PADES_AD_RB }))).content });
+    expect(await sd.verify({ signer: 0, data: dados.buffer as ArrayBuffer, checkChain: false })).toBe(true);
+    const pol = sd.signerInfos[0].signedAttrs!.attributes.find((x) => x.type === "1.2.840.113549.1.9.16.2.15")!;
+    const seq = pol.values[0] as asn1js.Sequence;
+    expect((seq.valueBlock.value[0] as asn1js.ObjectIdentifier).valueBlock.toString()).toBe("2.16.76.1.7.1.11.1.1");
+    const hashPol = ((seq.valueBlock.value[1] as asn1js.Sequence).valueBlock.value[1] as asn1js.OctetString).valueBlock.valueHexView;
+    expect([...hashPol].map((b) => b.toString(16).padStart(2, "0")).join("")).toBe(POLITICA_PADES_AD_RB.hashSha256);
+  });
+  it("a conferência do Apotheca reconhece integridade e assinatura, recusa cadeia fora da ICP-Brasil e detecta alteração", async () => {
+    const a = lerP12(ecpf, "senha-teste");
+    const pdf = await renderizar(registro({ tipo: "LAUDO", texto: "Laudo de teste." }), "https://x.med.br");
+    const p = await prepararPdf(pdf, { nome: "Médico Teste", motivo: "teste" });
+    const final = embutirAssinatura(p, await assinarHash(a, p.hashBase64));
+    const c = await conferirPdf(final);
+    expect(c.etapas.map((x) => [x.nome, x.ok])).toEqual([
+      ["Arquivo sem alteração depois da assinatura", true], ["Assinatura digital confere", true], ["Certificado ICP-Brasil", false],
+    ]);
+    expect(c.signatario).toMatchObject({ tipo: "e-CPF", cpf_mascarado: "***.982.247-**" });
+    const alterado = final.slice(); alterado[200] ^= 1;
+    expect((await conferirPdf(alterado)).etapas[0].ok).toBe(false);
   });
   it("assina um PDF de ponta a ponta (PAdES) e a assinatura confere com os intervalos", async () => {
     const a = lerP12(ecpf, "senha-teste");

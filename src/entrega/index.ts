@@ -1,6 +1,7 @@
 import type { Env } from "../env";
 import { NOME_TIPO, type Registro } from "../dominio/tipos";
-import { documentoPorCodigo } from "../dados/documentos";
+import { documentoPorCodigo, type LinhaDocumento } from "../dados/documentos";
+import { paginaValidacao } from "./validacao";
 import { porId } from "../dados/pacientes";
 import { obterMedico } from "../dados/medicos";
 
@@ -13,34 +14,130 @@ function pagina(titulo: string, corpo: string) {
 <body>${corpo}</body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
 }
 
-/** /d/:codigo — verificação pública. O PDF só sai com os 5 primeiros dígitos do CPF do paciente. */
-export async function verificacao(env: Env, codigo: string, url: URL): Promise<Response> {
-  const d = await documentoPorCodigo(env.DB, codigo.toUpperCase());
-  if (!d || !["assinado", "entregue", "dispensado", "cancelado", "substituido"].includes(d.estado))
-    return pagina("Documento não encontrado", `<h1>Documento não encontrado</h1><p>Confira o código de verificação.</p>`);
-  const r = JSON.parse(d.registro_json) as Registro;
-  const valido = d.estado === "assinado" || d.estado === "entregue";
+const ITI = "application/validador-iti+json";
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS", "access-control-allow-headers": "*" };
+const ABRE_PDF = ["assinado", "entregue", "dispensado"];
+const MAX_TENTATIVAS = 10;
+const acessoFormatado = (a: string) => `${a.slice(0, 3)} ${a.slice(3)}`;
+
+/** Confere o código de acesso de 6 dígitos (documentos antigos, sem código: os 5 primeiros dígitos do CPF do paciente). */
+async function conferir(env: Env, d: LinhaDocumento, r: Registro, informado: string): Promise<boolean> {
+  const dig = informado.replace(/\D/g, "");
+  if (r.acesso) {
+    if (dig.length !== 6) return false;
+    const a = new TextEncoder().encode(dig), b = new TextEncoder().encode(r.acesso);
+    let dif = 0; for (let i = 0; i < 6; i++) dif |= a[i] ^ b[i];
+    return dif === 0;
+  }
   const pac = await porId(env.DB, d.paciente_id);
-  const prefixo = (url.searchParams.get("cpf") ?? "").replace(/\D/g, "");
-  if (prefixo && pac?.cpf && prefixo.length >= 5 && pac.cpf.startsWith(prefixo) && d.pdf_key && valido) {
-    const obj = await env.DOCS.get(d.pdf_key);
-    if (obj) return new Response(obj.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${d.tipo.toLowerCase()}-${d.codigo}.pdf"`, "cache-control": "no-store" } });
+  return dig.length >= 5 && !!pac?.cpf && pac.cpf.startsWith(dig);
+}
+
+/** Limite de tentativas erradas por documento (1 hora). */
+async function bloqueado(env: Env, codigo: string) { return Number((await env.OAUTH_KV.get(`tentativas:${codigo}`)) ?? 0) >= MAX_TENTATIVAS; }
+async function errou(env: Env, codigo: string) {
+  const n = Number((await env.OAUTH_KV.get(`tentativas:${codigo}`)) ?? 0) + 1;
+  await env.OAUTH_KV.put(`tentativas:${codigo}`, String(n), { expirationTtl: 3600 });
+}
+
+async function servirPdf(env: Env, d: LinhaDocumento, extra: Record<string, string> = {}) {
+  const obj = d.pdf_key ? await env.DOCS.get(d.pdf_key) : null;
+  if (!obj) return null;
+  return new Response(obj.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${d.tipo.toLowerCase()}-${d.codigo}.pdf"`, "cache-control": "no-store", ...extra } });
+}
+
+/**
+ * /d/:codigo — verificação pública.
+ * Com ?_format=application/validador-iti+json&_secretCode=... responde no formato do VALIDAR (Guia de Orientações aos
+ * Desenvolvedores do ITI, cap. IV): JSON com a URL do PDF assinado; 401 se o código não confere, 404 se não existe.
+ * Sem esses parâmetros, mostra a situação e pede o código de acesso para abrir o PDF.
+ */
+export async function verificacao(env: Env, codigo: string, url: URL, request?: Request): Promise<Response> {
+  const cod = codigo.toUpperCase();
+  const d = await documentoPorCodigo(env.DB, cod);
+  const r = d ? (JSON.parse(d.registro_json) as Registro) : null;
+  const doITI = url.searchParams.get("_format") === ITI || (request?.headers.get("accept") ?? "").includes(ITI);
+
+  if (doITI) return respostaITI(env, cod, d, r, url.searchParams.get("_secretCode") ?? "");
+
+  if (!d || !r || !["assinado", "entregue", "dispensado", "cancelado", "substituido"].includes(d.estado))
+    return pagina("Documento não encontrado", `<h1>Documento não encontrado</h1><p>Confira o endereço ou o QR code.</p>`);
+  const valido = d.estado === "assinado" || d.estado === "entregue";
+  const informado = url.searchParams.get("c") ?? url.searchParams.get("cpf") ?? "";
+  let erro = "";
+  if (informado && ABRE_PDF.includes(d.estado)) {
+    if (await bloqueado(env, cod)) erro = "Tentativas demais. Tente de novo em uma hora.";
+    else if (await conferir(env, d, r, informado)) {
+      if (r.acesso) return Response.redirect(`${env.BASE_URL}/d/${cod}/${r.acesso}`, 303);
+      const pdf = await servirPdf(env, d); if (pdf) return pdf;
+    }
+    else { await errou(env, cod); erro = "O código não confere."; }
   }
   const iniciais = r.paciente.nome.split(/\s+/).map((p) => p[0]).join(".") + ".";
   const situacao = d.estado === "dispensado" ? "Dispensado" : d.estado === "cancelado" ? "Cancelado pelo médico" : d.estado === "substituido" ? "Substituído por outro documento" : "Válido";
+  const pede = r.acesso ? "Para abrir o documento, digite o código de acesso de 6 dígitos impresso nele." : "Para abrir o documento, digite os 5 primeiros dígitos do CPF do paciente.";
   return pagina(NOME_TIPO[r.tipo], `<h1>${esc(NOME_TIPO[r.tipo])}</h1>
 <dl><dt>Situação</dt><dd class="${valido ? "ok" : "nao"}">${situacao}</dd>
 <dt>Emitido em</dt><dd>${esc(new Date(r.emitido_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }))}</dd>
 <dt>Médico</dt><dd>${esc(r.prescritor.nome)} — ${esc(r.prescritor.conselho)} ${esc(r.prescritor.numero)}/${esc(r.prescritor.uf)}</dd>
 <dt>Paciente</dt><dd>${esc(iniciais)}</dd>${r.sncr?.numero ? `<dt>Número SNCR</dt><dd>${esc(r.sncr.numero)}</dd>` : ""}
-<dt>Código</dt><dd>${esc(d.codigo)}</dd></dl>
-${valido && d.pdf_key ? `<form method="get"><p>Para abrir o documento, digite os 5 primeiros dígitos do CPF do paciente.</p><input name="cpf" inputmode="numeric" maxlength="5" pattern="\\d{5}" required> <button>Abrir</button>${prefixo ? `<p class="nao">Os dígitos não conferem.</p>` : ""}</form>` : ""}
-<p>A assinatura digital do arquivo pode ser conferida em <a href="https://validar.iti.gov.br">validar.iti.gov.br</a>.</p>`);
+<dt>Documento</dt><dd>${esc(d.codigo)}</dd></dl>
+${ABRE_PDF.includes(d.estado) && d.pdf_key ? `<form method="get"><p>${pede}</p><input name="c" inputmode="numeric" autocomplete="one-time-code" maxlength="${r.acesso ? 7 : 5}" required> <button>Abrir</button>${erro ? `<p class="nao">${esc(erro)}</p>` : ""}</form>` : ""}
+<p>A assinatura digital pode ser conferida em <a href="https://validar.iti.gov.br">validar.iti.gov.br</a>, lendo o QR code do documento.</p>`);
 }
+
+async function linkArquivo(env: Env, cod: string) {
+  const token = crypto.randomUUID().replace(/-/g, "");
+  await env.OAUTH_KV.put(`arquivo:${token}`, cod, { expirationTtl: 600 });
+  return `${env.BASE_URL}/d/${cod}/arquivo/${token}.pdf`;
+}
+
+/** Resposta no formato do VALIDAR (ITI): 404 se não existe, 401 se o código não confere, JSON com a URL do PDF. */
+async function respostaITI(env: Env, cod: string, d: LinhaDocumento | null, r: Registro | null, segredo: string): Promise<Response> {
+  if (!d || !r || !ABRE_PDF.includes(d.estado) || !d.pdf_key) return Response.json({ erro: "Documento não encontrado" }, { status: 404, headers: CORS });
+  if (await bloqueado(env, cod)) return Response.json({ erro: "Tentativas demais. Tente de novo em uma hora." }, { status: 429, headers: CORS });
+  if (!(await conferir(env, d, r, segredo))) {
+    await errou(env, cod);
+    return Response.json({ erro: "Código de acesso incorreto" }, { status: 401, headers: CORS });
+  }
+  return Response.json({ version: "1.0.0", prescription: { signatureFiles: [{ url: await linkArquivo(env, cod) }] } }, { headers: { ...CORS, "cache-control": "no-store" } });
+}
+
+/**
+ * /d/:codigo/:acesso — endereço do QR code. Pela câmera do celular ou por um toque no PDF abre a página de validação;
+ * lido pelo VALIDAR (com _format) responde no formato do ITI; /pdf no fim entrega o documento assinado.
+ */
+export async function validacaoComCodigo(env: Env, codigo: string, acesso: string, url: URL, request: Request, pdf = false): Promise<Response> {
+  const cod = codigo.toUpperCase();
+  const d = await documentoPorCodigo(env.DB, cod);
+  const r = d ? (JSON.parse(d.registro_json) as Registro) : null;
+  if (url.searchParams.get("_format") === ITI || (request.headers.get("accept") ?? "").includes(ITI))
+    return respostaITI(env, cod, d, r, url.searchParams.get("_secretCode") || acesso);
+  if (!d || !r || !["assinado", "entregue", "dispensado", "cancelado", "substituido"].includes(d.estado))
+    return pagina("Documento não encontrado", `<h1>Documento não encontrado</h1><p>Confira o QR code ou o endereço.</p>`);
+  if (await bloqueado(env, cod)) return pagina("Tentativas demais", `<h1>Tentativas demais</h1><p>Tente de novo em uma hora.</p>`);
+  if (!(await conferir(env, d, r, acesso))) {
+    await errou(env, cod);
+    return Response.redirect(`${env.BASE_URL}/d/${cod}`, 303);
+  }
+  if (pdf) return (ABRE_PDF.includes(d.estado) && (await servirPdf(env, d))) || pagina("Documento indisponível", `<h1>Documento indisponível</h1><p>Este documento não está mais disponível para uso.</p>`);
+  return paginaValidacao(env, d, r, acesso, ABRE_PDF.includes(d.estado) ? await linkArquivo(env, cod) : "");
+}
+
+/** /d/:codigo/arquivo/:token.pdf — PDF entregue ao VALIDAR depois do código conferido (link vale 10 minutos). */
+export async function arquivoValidador(env: Env, codigo: string, token: string): Promise<Response> {
+  const cod = codigo.toUpperCase();
+  if ((await env.OAUTH_KV.get(`arquivo:${token}`)) !== cod) return new Response("link expirado", { status: 404, headers: CORS });
+  const d = await documentoPorCodigo(env.DB, cod);
+  if (!d || !ABRE_PDF.includes(d.estado)) return new Response("não encontrado", { status: 404, headers: CORS });
+  return (await servirPdf(env, d, CORS)) ?? new Response("não encontrado", { status: 404, headers: CORS });
+}
+
+export const preflight = () => new Response(null, { status: 204, headers: CORS });
 
 /** Envia o documento assinado ao paciente por e-mail, com cópia oculta ao médico. */
 export async function enviarAoPaciente(env: Env, documento_id: string): Promise<{ canal: string; destino?: string; resultado: string }> {
-  const d = await env.DB.prepare("SELECT * FROM documentos WHERE id = ?").bind(documento_id).first<{ paciente_id: string; medico_id: string; pdf_key: string; codigo: string; tipo: keyof typeof NOME_TIPO }>();
+  const d = await env.DB.prepare("SELECT * FROM documentos WHERE id = ?").bind(documento_id).first<{ paciente_id: string; medico_id: string; pdf_key: string; codigo: string; tipo: keyof typeof NOME_TIPO; registro_json: string }>();
   if (!d?.pdf_key) return { canal: "email", resultado: "sem_pdf" };
   const pac = await porId(env.DB, d.paciente_id);
   const med = await obterMedico(env.DB, d.medico_id);
@@ -50,11 +147,22 @@ export async function enviarAoPaciente(env: Env, documento_id: string): Promise<
   const nome = NOME_TIPO[d.tipo];
   const link = `${env.BASE_URL}/d/${d.codigo}`;
   const primeiro = pac.nome.split(" ")[0];
+  const acesso = (JSON.parse(d.registro_json) as Registro).acesso;
+  const quem = med?.tratamento ? `${med.tratamento} ${med.nome}` : med?.nome ?? "";
+  const comoUsar = acesso
+    ? `Na farmácia, mostre o documento impresso ou no celular. O farmacêutico lê o QR code e digita o código de acesso ${acessoFormatado(acesso)}.`
+    : `Na farmácia, apresente o arquivo ou o código ${d.codigo}.`;
   await env.EMAIL.send({
     to: pac.email, from: remetente(env), replyTo: med?.email ?? undefined, bcc: med?.email && med.email !== pac.email ? med.email : undefined,
     subject: `${nome} — ${med?.nome ?? ""}`.trim(),
-    text: `Olá, ${primeiro}.\n\nSegue em anexo o documento "${nome}" emitido por ${med?.nome}, com assinatura digital ICP-Brasil.\nNa farmácia, apresente o arquivo ou o código ${d.codigo}. Também é possível abrir pelo endereço ${link} (pede os 5 primeiros dígitos do seu CPF).\n\nConsultório de ${med?.nome}`,
-    html: `<p>Olá, ${esc(primeiro)}.</p><p>Segue em anexo o documento <b>${esc(nome)}</b> emitido por ${esc(med?.nome ?? "")}, com assinatura digital ICP-Brasil.</p><p>Na farmácia, apresente o arquivo ou o código <b>${esc(d.codigo)}</b>. Também é possível abrir em <a href="${link}">${esc(link)}</a> (pede os 5 primeiros dígitos do seu CPF).</p><p>Consultório de ${esc(med?.nome ?? "")}</p>`,
+    text: `Olá, ${primeiro}.
+
+Segue em anexo o documento "${nome}" emitido por ${quem}, com assinatura digital ICP-Brasil.
+${comoUsar}
+O documento também abre em ${link}${acesso ? " com o mesmo código" : ""}.
+
+Consultório ${med?.tratamento === "Dra." ? "da" : "do"} ${quem}`,
+    html: `<p>Olá, ${esc(primeiro)}.</p><p>Segue em anexo o documento <b>${esc(nome)}</b> emitido por ${esc(quem)}, com assinatura digital ICP-Brasil.</p>${acesso ? `<p>Código de acesso</p><p style="font:600 28px/1 ui-monospace,Menlo,monospace;letter-spacing:.08em;margin:4px 0 16px">${acessoFormatado(acesso)}</p>` : ""}<p>${esc(comoUsar)}</p><p>O documento também abre em <a href="${link}">${esc(link)}</a>${acesso ? " com o mesmo código" : ""}.</p><p>Consultório ${med?.tratamento === "Dra." ? "da" : "do"} ${esc(quem)}</p>`,
     attachments: [{ content: await obj.arrayBuffer(), filename: `${nome.toLowerCase().replace(/[^a-z0-9]+/gi, "-")}-${d.codigo}.pdf`, type: "application/pdf", disposition: "attachment" }],
   });
   return { canal: "email", destino: pac.email, resultado: "enviado" };
