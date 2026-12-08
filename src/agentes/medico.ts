@@ -1,0 +1,223 @@
+import { Agent, getAgentByName } from "agents";
+import type { Env } from "../env";
+import { cifrar, decifrar } from "../cripto/cifra";
+import { criarDocumento, criarPedido, documentosDoPedido, gravarRecusas, novoId, pedidoPorChave } from "../dados/documentos";
+import { obterMedico, prescritor } from "../dados/medicos";
+import { buscarNoConsultorio, gravar, paraRegistro, porCpf, porNome } from "../dados/pacientes";
+import { CONTROLADOS, type Recusa, type TipoDocumento } from "../dominio/tipos";
+import { interpretarPedido, type PedidoEstruturado } from "../ia/interpretar";
+import { SessaoExpirada, pedirLote, trocarSessao, urlLogin } from "../sncr/cliente";
+import { LIMIAR, precisaRepor, receberLote, reservar, saldo } from "../sncr/estoque";
+import { AutorizacaoExpirada, assinarHashes, pkce, trocarCodigo, urlAutorizacao } from "../assinatura/psc";
+import { validar } from "../validador";
+import { montar } from "./montagem";
+import type { PacienteAgent } from "./paciente";
+
+interface Token { cifrado: string; expira_em: number }
+interface EstadoMedico {
+  sncr?: Token;
+  psc?: Token & { alias?: string };
+  esperando: { sncr: string[]; assinatura: string[] };
+  fluxos: Record<string, { tipo: "sncr" | "psc"; verifier?: string; criado: number }>;
+}
+
+export type Pendencia = { precisa: "sncr" | "assinatura"; url: string };
+const SNCR_TIPOS = new Set<TipoDocumento>(CONTROLADOS);
+
+export interface EntradaPedido {
+  texto: string; origem: "voz" | "chat" | "mcp" | "a2a" | "rpc"; chave: string;
+  paciente?: { cpf?: string; nome?: string; cns?: string; nascimento?: string; sexo?: string; email?: string; telefone?: string; endereco?: any };
+  estruturado?: PedidoEstruturado;
+}
+
+export class MedicoAgent extends Agent<Env, EstadoMedico> {
+  initialState: EstadoMedico = { esperando: { sncr: [], assinatura: [] }, fluxos: {} };
+  private get medicoId() { return this.name; }
+
+  private async segredo() { return this.env.CHAVE_CIFRA.get(); }
+  private async token(t?: Token) { return t && t.expira_em > Date.now() + 15_000 ? decifrar(await this.segredo(), t.cifrado) : null; }
+  private limparFluxos(f: EstadoMedico["fluxos"]) {
+    const limite = Date.now() - 30 * 60_000;
+    return Object.fromEntries(Object.entries(f).filter(([, v]) => v.criado > limite));
+  }
+
+  /** Entrada única: recebe o pedido do médico e dispara um fluxo de emissão por documento. */
+  async pedido(e: EntradaPedido) {
+    const medico = await obterMedico(this.env.DB, this.medicoId);
+    if (!medico) throw new Error(`médico não cadastrado: ${this.medicoId}`);
+    const existente = await pedidoPorChave(this.env.DB, e.chave);
+    if (existente) {
+      if (existente.medico_id !== this.medicoId) throw new Error("chave de idempotência usada por outro médico");
+      return { pedido_id: existente.id, repetido: true, documentos: await this.resumo(existente.id) };
+    }
+    const est = e.estruturado ?? (await interpretarPedido(this.env, e.texto));
+
+    // Paciente: dados enviados, cadastro do médico ou cadastro do consultório.
+    const pedPac = { ...est.paciente, ...Object.fromEntries(Object.entries(e.paciente ?? {}).filter(([, v]) => v)) } as EntradaPedido["paciente"] & {};
+    let linha = pedPac.cpf ? await porCpf(this.env.DB, this.medicoId, pedPac.cpf) : null;
+    if (!linha && pedPac.nome && !pedPac.cpf) {
+      const achados = await porNome(this.env.DB, this.medicoId, pedPac.nome);
+      if (achados.length === 1) linha = achados[0];
+    }
+    const termo = pedPac.cpf || pedPac.nome;
+    const doConsultorio = termo ? await buscarNoConsultorio(this.env, termo).catch(() => null) : null;
+    if (doConsultorio || pedPac.nome || linha) {
+      linha = await gravar(this.env.DB, this.medicoId, {
+        ...(doConsultorio ?? {}), ...(linha ? {} : {}), nome: doConsultorio?.nome ?? linha?.nome ?? pedPac.nome!,
+        cpf: pedPac.cpf ?? doConsultorio?.cpf ?? linha?.cpf ?? undefined,
+        cns: pedPac.cns, nascimento: pedPac.nascimento ?? doConsultorio?.nascimento, sexo: pedPac.sexo ?? doConsultorio?.sexo,
+        email: pedPac.email ?? doConsultorio?.email, telefone: pedPac.telefone ?? doConsultorio?.telefone, endereco: pedPac.endereco ?? doConsultorio?.endereco,
+        externo_id: doConsultorio?.externo_id,
+      });
+    }
+    if (!linha) {
+      const recusa: Recusa = { campo: "paciente", regra: "Paciente não identificado no pedido nem no cadastro", onde_buscar: "paciente" };
+      const ped = await criarPedido(this.env.DB, { medico_id: this.medicoId, origem: e.origem, texto: e.texto, chave: e.chave, estruturado: est });
+      return { pedido_id: ped.id, repetido: false, documentos: [], recusas: [recusa] };
+    }
+    const ped = await criarPedido(this.env.DB, { medico_id: this.medicoId, paciente_id: linha.id, origem: e.origem, texto: e.texto, chave: e.chave, estruturado: est });
+    if (!ped.novo) return { pedido_id: ped.id, repetido: true, documentos: await this.resumo(ped.id) };
+
+    const agora = new Date().toISOString();
+    const rascunhos = await montar(this.env, est, prescritor(medico), paraRegistro(linha), ped.id, agora);
+    for (const r of rascunhos) {
+      const doc = await criarDocumento(this.env.DB, { medico_id: this.medicoId, paciente_id: linha.id, pedido_id: ped.id, tipo: r.tipo, registro: r.registro });
+      const recusas = [...r.recusas, ...validar({ ...r.registro, documento_id: doc.id, codigo: doc.codigo } as any, r.tipo)];
+      if (recusas.length) { await gravarRecusas(this.env.DB, doc.id, recusas); continue; }
+      await this.env.EMISSAO.create({ id: doc.id, params: { documento_id: doc.id, medico_id: this.medicoId } });
+    }
+    if (linha.cpf) {
+      const pa = await getAgentByName<Env, PacienteAgent>(this.env.PACIENTE, `${this.medicoId}:${linha.cpf}`);
+      await pa.registrarPedido(ped.id).catch(() => undefined);
+    }
+    return { pedido_id: ped.id, repetido: false, documentos: await this.resumo(ped.id) };
+  }
+
+  /** Reenvia um documento com recusas depois que o dado faltante foi corrigido no registro. */
+  async retomar(documento_id: string) {
+    await gravarRecusas(this.env.DB, documento_id, null);
+    try { await this.env.EMISSAO.create({ id: documento_id, params: { documento_id, medico_id: this.medicoId } }); }
+    catch { const i = await this.env.EMISSAO.get(documento_id); const s = await i.status(); if (s.status === "errored" || s.status === "terminated") await i.restart(); }
+  }
+
+  async resumo(pedido_id: string) {
+    return (await documentosDoPedido(this.env.DB, pedido_id)).map((d) => ({
+      id: d.id, tipo: d.tipo, estado: d.estado, codigo: d.codigo, recusas: d.recusas_json ? (JSON.parse(d.recusas_json) as Recusa[]) : [],
+    }));
+  }
+
+  // ---------- SNCR ----------
+
+  async entrarSncr(): Promise<string> {
+    const nonce = crypto.randomUUID();
+    this.setState({ ...this.state, fluxos: { ...this.limparFluxos(this.state.fluxos), [nonce]: { tipo: "sncr", criado: Date.now() } } });
+    return urlLogin(this.env.SNCR_BASE, `${this.env.BASE_URL}/entrar/sncr/${encodeURIComponent(this.medicoId)}/${nonce}`);
+  }
+
+  async concluirSncr(nonce: string, session_id: string) {
+    if (this.state.fluxos[nonce]?.tipo !== "sncr") throw new Error("pedido de entrada desconhecido ou expirado");
+    const t = await trocarSessao(this.env.SNCR_BASE, session_id);
+    const { [nonce]: _, ...fluxos } = this.state.fluxos;
+    this.setState({ ...this.state, fluxos, sncr: { cifrado: await cifrar(await this.segredo(), t.access_token), expira_em: t.expira_em } });
+    // Repõe o estoque dos tipos que estão esperando e libera os fluxos parados.
+    const esperando = this.state.esperando.sncr;
+    const tipos = new Set<string>();
+    for (const id of esperando) {
+      const d = await this.env.DB.prepare("SELECT tipo FROM documentos WHERE id = ?").bind(id).first<{ tipo: string }>();
+      if (d) tipos.add(d.tipo);
+    }
+    for (const tipo of tipos) await this.repor(tipo).catch(() => undefined);
+    for (const id of esperando) await (await this.env.EMISSAO.get(id)).sendEvent({ type: "sncr", payload: {} }).catch(() => undefined);
+    this.setState({ ...this.state, esperando: { ...this.state.esperando, sncr: [] } });
+    return { ok: true, saldo: await saldo(this.env.DB, this.medicoId) };
+  }
+
+  private async repor(tipo: string) {
+    const token = await this.token(this.state.sncr);
+    if (!token) return false;
+    const medico = (await obterMedico(this.env.DB, this.medicoId))!;
+    try {
+      const numeros = await pedirLote(this.env.SNCR_BASE, token, {
+        tipo, conselho: medico.conselho, documento: medico.cpf, uf: medico.uf, cnpj: this.env.MANTENEDORA_CNPJ,
+        quantidade: tipo === "RCE" || tipo === "RET" ? undefined : Math.max(LIMIAR[tipo] ?? 10, 10),
+      });
+      await receberLote(this.env.DB, this.medicoId, tipo, numeros);
+      return numeros.length > 0;
+    } catch (e) {
+      if (e instanceof SessaoExpirada) { this.setState({ ...this.state, sncr: undefined }); return false; }
+      throw e;
+    }
+  }
+
+  /** Reserva o número SNCR do documento; se não houver estoque nem sessão, devolve o link para o médico entrar. */
+  async reservarNumero(documento_id: string, tipo: TipoDocumento): Promise<{ numero: string } | Pendencia> {
+    if (!SNCR_TIPOS.has(tipo)) throw new Error(`${tipo} não usa numeração SNCR`);
+    let numero = await reservar(this.env.DB, this.medicoId, tipo, documento_id);
+    if (!numero && (await this.repor(tipo))) numero = await reservar(this.env.DB, this.medicoId, tipo, documento_id);
+    if (numero) {
+      if (await precisaRepor(this.env.DB, this.medicoId, tipo)) this.ctx.waitUntil(this.repor(tipo).catch(() => false));
+      return { numero };
+    }
+    if (!this.state.esperando.sncr.includes(documento_id))
+      this.setState({ ...this.state, esperando: { ...this.state.esperando, sncr: [...this.state.esperando.sncr, documento_id] } });
+    return { precisa: "sncr", url: await this.entrarSncr() };
+  }
+
+  // ---------- Assinatura (PSC) ----------
+
+  async abrirSessaoAssinatura(escopo: "signature_session" | "single_signature" = "signature_session"): Promise<string> {
+    const medico = (await obterMedico(this.env.DB, this.medicoId))!;
+    const { verifier, challenge } = await pkce();
+    const state = crypto.randomUUID();
+    this.setState({ ...this.state, fluxos: { ...this.limparFluxos(this.state.fluxos), [state]: { tipo: "psc", verifier, criado: Date.now() } } });
+    return urlAutorizacao(this.env.PSC_BASE, {
+      client_id: this.env.PSC_CLIENT_ID, redirect_uri: `${this.env.BASE_URL}/autorizar`, state: `${this.medicoId}.${state}`,
+      challenge, escopo, cpf: medico.cpf, lifetime: escopo === "signature_session" ? 43200 : undefined,
+    });
+  }
+
+  async concluirAssinatura(state: string, code: string) {
+    const f = this.state.fluxos[state];
+    if (f?.tipo !== "psc" || !f.verifier) throw new Error("autorização desconhecida ou expirada");
+    const t = await trocarCodigo(this.env.PSC_BASE, {
+      client_id: this.env.PSC_CLIENT_ID, client_secret: this.env.PSC_CLIENT_SECRET, code, redirect_uri: `${this.env.BASE_URL}/autorizar`, verifier: f.verifier,
+    });
+    const { [state]: _, ...fluxos } = this.state.fluxos;
+    const esperando = this.state.esperando.assinatura;
+    this.setState({ ...this.state, fluxos, esperando: { ...this.state.esperando, assinatura: [] }, psc: { cifrado: await cifrar(await this.segredo(), t.access_token), expira_em: t.expira_em } });
+    for (const id of esperando) await (await this.env.EMISSAO.get(id)).sendEvent({ type: "assinatura", payload: {} }).catch(() => undefined);
+    return { ok: true, valida_ate: new Date(t.expira_em).toISOString() };
+  }
+
+  /** Assina o hash do PDF com o certificado em nuvem do médico. */
+  async assinar(documento_id: string, hashBase64: string): Promise<{ cms: string } | Pendencia> {
+    const token = await this.token(this.state.psc);
+    if (token) {
+      try {
+        const [s] = await assinarHashes(this.env.PSC_BASE, token, [{ id: documento_id, alias: documento_id, hash: hashBase64 }], "CMS");
+        if (s?.raw_signature) return { cms: s.raw_signature };
+      } catch (e) {
+        if (!(e instanceof AutorizacaoExpirada)) throw e;
+        this.setState({ ...this.state, psc: undefined });
+      }
+    }
+    if (!this.state.esperando.assinatura.includes(documento_id))
+      this.setState({ ...this.state, esperando: { ...this.state.esperando, assinatura: [...this.state.esperando.assinatura, documento_id] } });
+    return { precisa: "assinatura", url: await this.abrirSessaoAssinatura() };
+  }
+
+  async estado() {
+    return {
+      medico: this.medicoId,
+      sncr: { sessao_ativa: !!(this.state.sncr && this.state.sncr.expira_em > Date.now()), saldo: await saldo(this.env.DB, this.medicoId) },
+      assinatura: { sessao_ativa: !!(this.state.psc && this.state.psc.expira_em > Date.now()), valida_ate: this.state.psc ? new Date(this.state.psc.expira_em).toISOString() : null },
+      esperando: { numeracao: this.state.esperando.sncr.length, assinatura: this.state.esperando.assinatura.length },
+    };
+  }
+
+  /** Bloqueia o acesso direto por WebSocket/HTTP: o agente só é usado por RPC dentro do Worker. */
+  async onRequest() { return new Response("não encontrado", { status: 404 }); }
+  shouldSendProtocolMessages() { return false; }
+}
+
+export const novoPedidoChave = () => novoId("chv");

@@ -1,16 +1,49 @@
+import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "./env";
+import { mcpHandler } from "./acesso/mcp";
+import { a2a, cartaoAgente } from "./acesso/a2a";
+import { autorizar, retornoAssinatura, retornoSncr } from "./acesso/paginas";
+import { verificacao } from "./entrega";
 
-type Rota = (request: Request, env: Env, ctx: ExecutionContext) => Response | Promise<Response>;
+export { MedicoAgent } from "./agentes/medico";
+export { PacienteAgent } from "./agentes/paciente";
+export { EmissaoWorkflow } from "./workflows/emissao";
+export { ApothecaRpc } from "./acesso/rpc";
 
-const rotas: Record<string, Rota> = {
-  "GET /saude": () => Response.json({ ok: true }),
+const api = {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext & { props?: { medico_id?: string } }) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/a2a")) {
+      if (request.method !== "POST") return new Response("método não permitido", { status: 405 });
+      return a2a(request, env, ctx.props!.medico_id!);
+    }
+    return mcpHandler.fetch(request, env, ctx);
+  },
 };
 
-export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+const site = {
+  async fetch(request: Request, env: Env & { OAUTH_PROVIDER: any }) {
     const url = new URL(request.url);
-    const rota = rotas[`${request.method} ${url.pathname}`];
-    if (rota) return rota(request, env, ctx);
-    return Response.json({ erro: "rota não encontrada" }, { status: 404 });
+    const p = url.pathname;
+    if (p === "/saude") return Response.json({ ok: true });
+    if (p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json") return Response.json(cartaoAgente(env), { headers: { "access-control-allow-origin": "*" } });
+    if (p === "/authorize") return autorizar(request, env);
+    if (p === "/autorizar") return retornoAssinatura(env, url);
+    const sncr = /^\/entrar\/sncr\/([^/]+)\/([0-9a-f-]{36})$/.exec(p);
+    if (sncr) return retornoSncr(env, decodeURIComponent(sncr[1]), sncr[2], url);
+    const d = /^\/d\/([A-Z0-9]{6,16})$/i.exec(p);
+    if (d) return verificacao(env, d[1], url);
+    return new Response("não encontrado", { status: 404 });
   },
-} satisfies ExportedHandler<Env>;
+};
+
+export default new OAuthProvider({
+  apiRoute: ["/mcp", "/a2a"],
+  apiHandler: api as any,
+  defaultHandler: site as any,
+  authorizeEndpoint: "/authorize",
+  tokenEndpoint: "/token",
+  clientRegistrationEndpoint: "/register",
+  scopesSupported: ["documentos"],
+  accessTokenTTL: 3600,
+} as any);

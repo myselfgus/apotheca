@@ -1,109 +1,99 @@
 export type TipoDocumento =
-  | "NRA"
-  | "NRB"
-  | "NRB2"
-  | "NRR"
-  | "NRT"
-  | "RCE"
-  | "RET"
-  | "TERMO"
+  | "NRA" | "NRB" | "NRB2" | "NRR" | "NRT" | "RCE" | "RET" | "TERMO"
   | "RECEITA_SIMPLES"
-  | "ATESTADO_AFASTAMENTO"
-  | "ATESTADO_ACOMPANHAMENTO"
-  | "ATESTADO_SAUDE"
-  | "DECLARACAO_COMPARECIMENTO"
-  | "SOLICITACAO_EXAMES"
-  | "ENCAMINHAMENTO"
-  | "RELATORIO_CIRCUNSTANCIADO"
-  | "RELATORIO_ESPECIALIZADO"
-  | "LAUDO"
-  | "PARECER";
+  | "ATESTADO_AFASTAMENTO" | "ATESTADO_ACOMPANHAMENTO" | "ATESTADO_SAUDE" | "DECLARACAO_COMPARECIMENTO"
+  | "SOLICITACAO_EXAMES" | "ENCAMINHAMENTO"
+  | "RELATORIO_CIRCUNSTANCIADO" | "RELATORIO_ESPECIALIZADO" | "LAUDO" | "PARECER";
 
-// Modelos que exigem número do SNCR (Portaria 344/98, RDC 471/2022).
-export const CONTROLADOS: TipoDocumento[] = ["NRA","NRB","NRB2","NRR","NRT","RCE","RET"];
+export const TIPOS: TipoDocumento[] = [
+  "NRA", "NRB", "NRB2", "NRR", "NRT", "RCE", "RET", "TERMO", "RECEITA_SIMPLES",
+  "ATESTADO_AFASTAMENTO", "ATESTADO_ACOMPANHAMENTO", "ATESTADO_SAUDE", "DECLARACAO_COMPARECIMENTO",
+  "SOLICITACAO_EXAMES", "ENCAMINHAMENTO", "RELATORIO_CIRCUNSTANCIADO", "RELATORIO_ESPECIALIZADO", "LAUDO", "PARECER",
+];
 
-export type Estado =
-  | "rascunho"
-  | "validado"
-  | "aguardando_numeracao"
-  | "numerado"
-  | "aguardando_assinatura"
-  | "assinado"
-  | "entregue"
-  | "dispensado"
-  | "cancelado"
-  | "substituido";
+export const CONTROLADOS: TipoDocumento[] = ["NRA", "NRB", "NRB2", "NRR", "NRT", "RCE", "RET"];
+export const NOTIFICACOES: TipoDocumento[] = ["NRA", "NRB", "NRB2", "NRR", "NRT"];
+export const RECEITAS: TipoDocumento[] = [...CONTROLADOS, "RECEITA_SIMPLES"];
+export const TEXTO_LIVRE: TipoDocumento[] = ["RELATORIO_CIRCUNSTANCIADO", "RELATORIO_ESPECIALIZADO", "LAUDO", "PARECER", "ENCAMINHAMENTO"];
 
-// Toda recusa aponta onde buscar o dado que falta (restrição global).
-export type Recusa = {
-  campo: string;
-  regra: string;
-  onde_buscar: "paciente" | "medico" | "catalogo" | "receita_anterior" | "pedido";
+export const NOME_TIPO: Record<TipoDocumento, string> = {
+  NRA: "Notificação de Receita A",
+  NRB: "Notificação de Receita B",
+  NRB2: "Notificação de Receita B2",
+  NRR: "Notificação de Receita de Retinoides",
+  NRT: "Notificação de Receita de Talidomida",
+  RCE: "Receita de Controle Especial",
+  RET: "Receita sujeita à retenção",
+  TERMO: "Termo de Responsabilidade e Consentimento",
+  RECEITA_SIMPLES: "Receita",
+  ATESTADO_AFASTAMENTO: "Atestado médico",
+  ATESTADO_ACOMPANHAMENTO: "Atestado de acompanhamento",
+  ATESTADO_SAUDE: "Atestado de saúde",
+  DECLARACAO_COMPARECIMENTO: "Declaração de comparecimento",
+  SOLICITACAO_EXAMES: "Solicitação de exames",
+  ENCAMINHAMENTO: "Encaminhamento",
+  RELATORIO_CIRCUNSTANCIADO: "Relatório médico circunstanciado",
+  RELATORIO_ESPECIALIZADO: "Relatório médico especializado",
+  LAUDO: "Laudo médico",
+  PARECER: "Parecer técnico",
 };
 
-// Prescritor: CFM 2.299/2021 art. 2 (nome, CRM, endereço, RQE) e REPM
-// (conselho/UF/número/RQE).
-export interface Prescritor {
-  nome: string;
-  conselho: string;
-  uf: string;
-  numero: string;
-  rqe?: string;
-  especialidade?: string;
-  endereco?: string;
-}
+/** OIDs do ITI (ADE-ICP-04.01) para o tipo de documento de saúde. */
+export const OID_TIPO: Record<TipoDocumento, string> = {
+  NRA: "2.16.76.1.12.1.1", NRB: "2.16.76.1.12.1.1", NRB2: "2.16.76.1.12.1.1", NRR: "2.16.76.1.12.1.1",
+  NRT: "2.16.76.1.12.1.1", RCE: "2.16.76.1.12.1.1", RET: "2.16.76.1.12.1.1", RECEITA_SIMPLES: "2.16.76.1.12.1.1",
+  TERMO: "2.16.76.1.12.1.11",
+  ATESTADO_AFASTAMENTO: "2.16.76.1.12.1.2", ATESTADO_ACOMPANHAMENTO: "2.16.76.1.12.1.2",
+  ATESTADO_SAUDE: "2.16.76.1.12.1.2", DECLARACAO_COMPARECIMENTO: "2.16.76.1.12.1.2",
+  SOLICITACAO_EXAMES: "2.16.76.1.12.1.3",
+  ENCAMINHAMENTO: "2.16.76.1.12.1.11", RELATORIO_CIRCUNSTANCIADO: "2.16.76.1.12.1.11",
+  RELATORIO_ESPECIALIZADO: "2.16.76.1.12.1.11", LAUDO: "2.16.76.1.12.1.11", PARECER: "2.16.76.1.12.1.11",
+};
+export const OID_CPF_PACIENTE = "2.16.76.1.12.1.9.1";
+export const OID_CNES = "2.16.76.1.12.1.10.1";
+
+export type Estado =
+  | "rascunho" | "validado" | "aguardando_numeracao" | "numerado" | "aguardando_assinatura"
+  | "assinado" | "entregue" | "dispensado" | "cancelado" | "substituido";
+
+export type OndeBuscar = "paciente" | "medico" | "catalogo" | "receita_anterior" | "pedido";
+export type Recusa = { campo: string; regra: string; onde_buscar: OndeBuscar };
 
 export interface Endereco {
-  logradouro: string;
-  numero: string;
-  complemento?: string;
-  bairro?: string;
-  cidade: string;
-  uf: string;
-  cep: string;
+  logradouro: string; numero: string; complemento?: string; bairro?: string; cidade: string; uf: string; cep?: string;
 }
 
-// Paciente: REPM (CPF/CNS) e CFM 2.299/2021 (nome e documento).
-export interface Paciente {
-  nome: string;
-  cpf: string;
-  cns?: string;
-  endereco?: Endereco;
+export interface Prescritor {
+  id: string; cpf: string; nome: string; conselho: string; uf: string; numero: string;
+  rqe?: string; especialidade?: string; local: { nome?: string; endereco: string; cnes?: string; telefone?: string };
 }
 
-// Item de receita: REPM (OBM, via, dose, duração, frequência) e colunas de
-// documento_itens (princípio, produto, apresentação, quantidade, posologia).
+export interface PacienteRegistro {
+  id: string; nome: string; cpf?: string; cns?: string; nascimento?: string; sexo?: string;
+  endereco?: Endereco; responsavel?: { nome: string; cpf?: string };
+}
+
 export interface ItemReceita {
-  principio: string;
-  apresentacao_id?: string;
-  produto?: string;
-  quantidade?: string;
-  posologia?: string;
-  via?: string;
-  dose?: string;
-  duracao?: string;
-  frequencia?: string;
+  apresentacao_id?: string; ingrediente_id?: string; descricao: string; lista_344?: string | null;
+  via?: string; dose?: string; frequencia?: string; duracao_dias?: number; quantidade?: string; instrucoes?: string;
 }
 
-// Assinatura digital: PSC ICP-Brasil, PAdES/CMS guardado no R2 (DOCS).
-export interface Assinatura {
-  tipo: "qualificada" | "avancada";
-  formato: "pades" | "cms";
-  algoritmo_hash: string;
-  hash: string;
-  key?: string;
-  assinado_em?: string;
-}
-
-// Registro do documento: campos do REPM (Portaria GM/MS 6.100/2024) e do CFM
-// (2.299/2021 art. 2 e 2.381/2024). `sncr` só existe para controlados.
 export interface Registro {
+  documento_id: string;
+  codigo: string;
+  tipo: TipoDocumento;
+  pedido_id: string;
   prescritor: Prescritor;
-  paciente: Paciente;
-  emitido_em: string;
-  motivo: { sistema: string; codigo: string };
-  sncr?: string;
-  itens: ItemReceita[];
-  texto?: string;
-  assinatura?: Assinatura;
+  paciente: PacienteRegistro;
+  emitido_em: string;                       // ISO com fuso
+  motivo?: { sistema: "CID-10" | "CIAP-2"; codigo: string; descricao?: string };
+  sncr?: { numero: string };
+  itens?: ItemReceita[];
+  exames?: string[];
+  texto?: string;                           // relatório, laudo, parecer, encaminhamento
+  afastamento?: { dias: number; inicio: string };
+  comparecimento?: { data: string; inicio: string; fim: string };
+  destino?: string;                         // encaminhamento: especialidade ou serviço
+  assinatura?: { tipo: "qualificada"; hash_sha256: string; certificado?: string; carimbo_tempo?: string };
+  substitui?: string;
 }

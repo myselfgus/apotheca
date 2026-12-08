@@ -1,21 +1,39 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "apotheca",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "apotheca.drgustavo.med.br", "custom_domain": true }],
   "observability": { "enabled": true },
-  "vars": {},
+  "vars": {
+    "BASE_URL": "https://apotheca.drgustavo.med.br",
+    "SNCR_BASE": "https://apigateway.hmg.apps.anvisa.gov.br/api-sncr/api/v1",
+    "PSC_BASE": "",
+    "PSC_CLIENT_ID": "",
+    "MANTENEDORA_CNPJ": "",
+    "MODELO_INTERPRETACAO": "@cf/zai-org/glm-5.3",
+    "RNDS_ATIVO": "false",
+    "EMAIL_REMETENTE": "documentos@drgustavo.med.br"
+  },
+  "ai": { "binding": "AI" },
   "d1_databases": [
-    { "binding": "DB", "database_name": "apotheca", "database_id": "fe815c98-54be-41a2-a0a0-f83eb2c62530" },
+    { "binding": "DB", "database_name": "apotheca", "database_id": "PREENCHER", "migrations_dir": "migrations" },
     { "binding": "CT", "database_name": "clinical-terminology", "database_id": "dae7213d-533a-406f-ad93-bd7233ea2144" }
   ],
-  "r2_buckets": [
-    { "binding": "DOCS", "bucket_name": "apotheca-docs" }
-  ],
-  "ai": { "binding": "AI" },
-  "kv_namespaces": [],
-  "durable_objects": { "bindings": [] },
-  "workflows": [],
-  "queues": { "producers": [], "consumers": [] },
-  "services": []
+  "r2_buckets": [{ "binding": "DOCS", "bucket_name": "apotheca-docs" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "MEDICO", "class_name": "MedicoAgent" },
+      { "name": "PACIENTE", "class_name": "PacienteAgent" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MedicoAgent", "PacienteAgent"] }],
+  "workflows": [{ "name": "apotheca-emissao", "binding": "EMISSAO", "class_name": "EmissaoWorkflow" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "PREENCHER" }],
+  "worker_loaders": [{ "binding": "LOADER" }],
+  "services": [{ "binding": "DR_CLIENTES", "service": "dr-clientes", "entrypoint": "ClientesRPC" }],
+  "send_email": [{ "name": "EMAIL" }],
+  "secrets_store_secrets": [
+    { "binding": "CHAVE_CIFRA", "store_id": "PREENCHER", "secret_name": "apotheca-chave-cifra" }
+  ]
 }
