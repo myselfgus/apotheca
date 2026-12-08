@@ -7,7 +7,7 @@ import type { Env } from "../env";
 import { buscar, cid as buscarCid } from "../catalogo";
 import { obterMedico, prescritor } from "../dados/medicos";
 import { paraRegistro, porCpf, porNome, type DadosPaciente } from "../dados/pacientes";
-import { TIPOS, type PacienteRegistro, type Recusa, type Registro, type TipoDocumento } from "../dominio/tipos";
+import { NOME_TIPO, TIPOS, type PacienteRegistro, type Recusa, type Registro, type TipoDocumento } from "../dominio/tipos";
 import type { PedidoEstruturado } from "../ia/interpretar";
 import { validar } from "../validador";
 import { montar } from "./montagem";
@@ -343,7 +343,12 @@ export class PrescriberAgent extends Think<Env> {
           if (url) pendencias.push({ precisa: "assinatura", url });
         }
         const estado: RespostaPrescricao["estado"] = pronto ? "emitido" : pendencias.length ? "aguardando" : docs.some((d) => d.recusas.length) ? "pendente" : "em_andamento";
-        return { estado, pedido_id, documentos: docs, pendencias, mensagem };
+        // O texto do modelo foi escrito antes da assinatura; o estado real vem dos documentos.
+        const lista = docs.map((d) => `${NOME_TIPO[d.tipo]} (código ${d.codigo}${d.acesso ? `, acesso ${d.acesso}` : ""})`).join("; ");
+        const texto = estado === "emitido" ? `Emitido e assinado: ${lista}. Enviado ao paciente por e-mail e guardado na pasta dele.`
+          : estado === "aguardando" ? `Documentos prontos esperando o médico: ${pendencias.map((x) => (x.precisa === "sncr" ? "entrar no SNCR (gov.br) para numerar" : "autorizar a assinatura")).join(" e ")}. ${lista}.`
+          : mensagem;
+        return { estado, pedido_id, documentos: docs, pendencias, mensagem: texto };
       }
       await new Promise((res) => setTimeout(res, 1500));
     }
