@@ -9,6 +9,7 @@ import { interpretarPedido, type PedidoEstruturado } from "../ia/interpretar";
 import { SessaoExpirada, pedirLote, trocarSessao, urlLogin } from "../sncr/cliente";
 import { LIMIAR, precisaRepor, receberLote, reservar, saldo } from "../sncr/estoque";
 import { AutorizacaoExpirada, assinarHashes, pkce, trocarCodigo, urlAutorizacao } from "../assinatura/psc";
+import { completarCadeia } from "../validacao/cadeia";
 import { assinarHash as assinarComA1, lerP12, POLITICA_PADES_AD_RB, type ModoAssinatura, type TitularA1 } from "../assinatura/a1";
 import { validar } from "../validador";
 import { montar } from "./montagem";
@@ -225,7 +226,9 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
   async assinar(documento_id: string, hashBase64: string, modo: ModoAssinatura = ""): Promise<{ cms: string } | Pendencia> {
     if (this.state.a1 && new Date(this.state.a1.titular.valido_ate).getTime() > Date.now()) {
       const a = JSON.parse(await decifrar(await this.segredo(), this.state.a1.cifrado)) as { pkcs8: string; cadeia: string[] };
-      return { cms: await assinarComA1(a, hashBase64, new Date(), { politica: modo ? POLITICA_PADES_AD_RB : null }) };
+      // A cadeia completa (titular e ACs intermediárias) vai dentro da assinatura, para qualquer validador fechar a cadeia.
+      const cadeia = await completarCadeia(a.cadeia, this.env.OAUTH_KV).catch(() => a.cadeia);
+      return { cms: await assinarComA1({ pkcs8: a.pkcs8, cadeia }, hashBase64, new Date(), { politica: modo ? POLITICA_PADES_AD_RB : null }) };
     }
     const token = await this.token(this.state.psc);
     if (token) {
