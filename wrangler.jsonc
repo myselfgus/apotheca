@@ -1,12 +1,18 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "replace-worker-name",
+  "name": "apotheca",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
   "vars": {},
-  "r2_buckets": [],
-  "d1_databases": [],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "apotheca", "database_id": "fe815c98-54be-41a2-a0a0-f83eb2c62530" },
+    { "binding": "CT", "database_name": "clinical-terminology", "database_id": "dae7213d-533a-406f-ad93-bd7233ea2144" }
+  ],
+  "r2_buckets": [
+    { "binding": "DOCS", "bucket_name": "apotheca-docs" }
+  ],
+  "ai": { "binding": "AI" },
   "kv_namespaces": [],
   "durable_objects": { "bindings": [] },
   "workflows": [],
