@@ -5,9 +5,10 @@ import { documentoPorCodigo, type LinhaDocumento } from "../dados/documentos";
 import { paginaValidacao } from "./validacao";
 import { porId } from "../dados/pacientes";
 import { obterMedico } from "../dados/medicos";
+import { bloco, botao, campo, codigo as codigoGrande, esc as escEmail, forte, layoutApotheca, linha, linkCru, rotulo, texto } from "./email";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-const remetente = (env: Env) => ({ email: env.EMAIL_REMETENTE, name: "Documentos médicos" });
+const remetente = (env: Env) => ({ email: env.EMAIL_REMETENTE, name: "Apotheca" });
 
 function pagina(titulo: string, corpo: string) {
   return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(titulo)}</title>${LINKS_ICONE}
@@ -148,25 +149,34 @@ export async function enviarAoPaciente(env: Env, documento_id: string): Promise<
   const obj = await env.DOCS.get(d.pdf_key);
   if (!obj) return { canal: "email", resultado: "sem_pdf" };
   const nome = NOME_TIPO[d.tipo];
-  const link = `${env.BASE_URL}/d/${d.codigo}`;
   const primeiro = pac.nome.split(" ")[0];
   const acesso = (JSON.parse(d.registro_json) as Registro).acesso;
+  const link = `${env.BASE_URL}/d/${d.codigo}${acesso ? `/${acesso}` : ""}`;
   const quem = med?.tratamento ? `${med.tratamento} ${med.nome}` : med?.nome ?? "";
+  const consultorio = `Consultório ${med?.tratamento === "Dra." ? "da" : "do"} ${quem}`;
+  const registroMed = med ? `${med.conselho} ${med.numero}/${med.uf}` : "";
   const comoUsar = acesso
     ? `Na farmácia, mostre o documento impresso ou no celular. O farmacêutico lê o QR code e digita o código de acesso ${acessoFormatado(acesso)}.`
     : `Na farmácia, apresente o arquivo ou o código ${d.codigo}.`;
+  const html = layoutApotheca({
+    assunto: `${nome} — ${quem}`, base: env.BASE_URL, saudacao: `Olá, ${primeiro}.`,
+    intro: texto(`${forte(quem)} emitiu um documento para você, com assinatura digital ICP-Brasil. O PDF está em anexo.`),
+    corpo: bloco(`${campo("Documento", escEmail(nome))}${acesso ? `${rotulo("Código de acesso")}${codigoGrande(acessoFormatado(acesso))}` : campo("Código", escEmail(d.codigo), true)}`)
+      + linha(`${texto(escEmail(comoUsar))}${botao(link, "Abrir o documento")}${linkCru(link)}`),
+    assinatura: { nome: consultorio, detalhe: registroMed }, remetente: env.EMAIL_REMETENTE,
+  });
   await env.EMAIL.send({
     to: pac.email, from: remetente(env), replyTo: med?.email ?? undefined, bcc: med?.email && med.email !== pac.email ? med.email : undefined,
-    subject: `${nome} — ${med?.nome ?? ""}`.trim(),
+    subject: `${nome} — ${quem}`.trim(),
     text: `Olá, ${primeiro}.
 
-Segue em anexo o documento "${nome}" emitido por ${quem}, com assinatura digital ICP-Brasil.
-${comoUsar}
-O documento também abre em ${link}${acesso ? " com o mesmo código" : ""}.
+${quem} emitiu um documento para você ("${nome}"), com assinatura digital ICP-Brasil. O PDF está em anexo.
+${acesso ? `Código de acesso: ${acessoFormatado(acesso)}\n` : ""}${comoUsar}
+O documento também abre em ${link}
 
-Consultório ${med?.tratamento === "Dra." ? "da" : "do"} ${quem}`,
-    html: `<p>Olá, ${esc(primeiro)}.</p><p>Segue em anexo o documento <b>${esc(nome)}</b> emitido por ${esc(quem)}, com assinatura digital ICP-Brasil.</p>${acesso ? `<p>Código de acesso</p><p style="font:600 28px/1 ui-monospace,Menlo,monospace;letter-spacing:.08em;margin:4px 0 16px">${acessoFormatado(acesso)}</p>` : ""}<p>${esc(comoUsar)}</p><p>O documento também abre em <a href="${link}">${esc(link)}</a>${acesso ? " com o mesmo código" : ""}.</p><p>Consultório ${med?.tratamento === "Dra." ? "da" : "do"} ${esc(quem)}</p>`,
-    attachments: [{ content: await obj.arrayBuffer(), filename: `${nome.toLowerCase().replace(/[^a-z0-9]+/gi, "-")}-${d.codigo}.pdf`, type: "application/pdf", disposition: "attachment" }],
+${consultorio}${registroMed ? ` · ${registroMed}` : ""}`,
+    html,
+    attachments: [{ content: await obj.arrayBuffer(), filename: `${nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-")}-${d.codigo}.pdf`, type: "application/pdf", disposition: "attachment" }],
   });
   return { canal: "email", destino: pac.email, resultado: "enviado" };
 }
@@ -175,11 +185,16 @@ Consultório ${med?.tratamento === "Dra." ? "da" : "do"} ${quem}`,
 export async function avisarMedico(env: Env, medico_id: string, motivo: "sncr" | "assinatura", url: string) {
   const med = await obterMedico(env.DB, medico_id);
   if (!med?.email || !env.EMAIL) return false;
-  const assunto = motivo === "sncr" ? "Entrar no SNCR para numerar receitas" : "Autorizar a assinatura dos documentos";
-  const texto = motivo === "sncr"
-    ? "Há documentos esperando numeração do SNCR. Entre com sua conta gov.br pelo link abaixo; a emissão continua sozinha em seguida."
-    : "Há documentos prontos esperando sua assinatura. Autorize no aplicativo do seu certificado pelo link abaixo; a emissão continua sozinha em seguida.";
-  await env.EMAIL.send({ to: med.email, from: remetente(env), subject: assunto, text: `${texto}\n\n${url}`, html: `<p>${esc(texto)}</p><p><a href="${esc(url)}">${esc(assunto)}</a></p>` });
+  const assunto = motivo === "sncr" ? "Numeração do SNCR" : "Autorizar a assinatura dos documentos";
+  const explica = motivo === "sncr"
+    ? "Há documentos esperando numeração do SNCR. Abra a página abaixo e entre com a sua conta gov.br; a emissão continua sozinha em seguida."
+    : "Há documentos prontos esperando a sua assinatura. Autorize no aplicativo do seu certificado pelo link abaixo; a emissão continua sozinha em seguida.";
+  const html = layoutApotheca({
+    assunto, base: env.BASE_URL, saudacao: assunto, intro: texto(escEmail(explica)),
+    corpo: linha(`${botao(url, motivo === "sncr" ? "Abrir a página do SNCR" : "Autorizar a assinatura")}${linkCru(url)}`),
+    assinatura: { nome: "Apotheca" }, remetente: env.EMAIL_REMETENTE,
+  });
+  await env.EMAIL.send({ to: med.email, from: remetente(env), subject: assunto, text: `${explica}\n\n${url}`, html });
   return true;
 }
 

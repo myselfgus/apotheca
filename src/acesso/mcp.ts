@@ -17,6 +17,7 @@ function servidor(env: Env, medico_id: string) {
       chave: z.string().optional().describe("Identificador do pedido, para repetir sem duplicar."),
     },
   }, async (a) => json(await op.prescrever({ ...a, origem: "mcp" })));
+  s.registerTool("sncr", { description: "Numeração do SNCR (Anvisa): se a sessão do médico está ativa, números disponíveis, documentos esperando e o link da página onde o médico entra com o gov.br.", inputSchema: {} }, async () => json(await op.numeracao()));
   s.registerTool("cancelar", { description: "Cancela um documento emitido (id ou código).", inputSchema: { id: z.string(), motivo: z.string() } }, async (a) => json(await op.cancelar(a)));
   return s;
 }

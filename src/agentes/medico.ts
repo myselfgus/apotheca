@@ -135,10 +135,11 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
       const d = await this.env.DB.prepare("SELECT tipo FROM documentos WHERE id = ?").bind(id).first<{ tipo: string }>();
       if (d) tipos.add(d.tipo);
     }
-    for (const tipo of tipos) await this.repor(tipo).catch(() => undefined);
+    const erros: string[] = [];
+    for (const tipo of tipos) await this.repor(tipo).catch((e) => { erros.push(`${tipo}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)); });
     for (const id of esperando) await (await this.env.EMISSAO.get(id)).sendEvent({ type: "sncr", payload: {} }).catch(() => undefined);
     this.setState({ ...this.state, esperando: { ...this.state.esperando, sncr: [] } });
-    return { ok: true, saldo: await saldo(this.env.DB, this.medicoId) };
+    return { ok: true, saldo: await saldo(this.env.DB, this.medicoId), valida_ate: new Date(t.expira_em).toISOString(), erros };
   }
 
   private async repor(tipo: string) {
@@ -249,7 +250,10 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
   async estado() {
     return {
       medico: this.medicoId,
-      sncr: { sessao_ativa: !!(this.state.sncr && this.state.sncr.expira_em > Date.now()), saldo: await saldo(this.env.DB, this.medicoId) },
+      sncr: {
+        sessao_ativa: !!(this.state.sncr && this.state.sncr.expira_em > Date.now()), saldo: await saldo(this.env.DB, this.medicoId),
+        valida_ate: this.state.sncr && this.state.sncr.expira_em > Date.now() ? new Date(this.state.sncr.expira_em).toISOString() : null,
+      },
       assinatura: {
         sessao_ativa: !!(this.state.psc && this.state.psc.expira_em > Date.now()) || !!(this.state.a1 && new Date(this.state.a1.titular.valido_ate).getTime() > Date.now()),
         valida_ate: this.state.a1 ? this.state.a1.titular.valido_ate : this.state.psc ? new Date(this.state.psc.expira_em).toISOString() : null,

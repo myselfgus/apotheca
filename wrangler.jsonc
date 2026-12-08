@@ -9,7 +9,8 @@
     "BASE_URL": "https://apotheca.voither.com",
     // O SNCR (Anvisa) só aceita endereço de retorno .br: o login do gov.br volta por este endereço.
     "SNCR_RETORNO_BASE": "https://apotheca.drgustavo.med.br",
-    "SNCR_BASE": "https://sncr-api.hmg.apps.anvisa.gov.br/api/v1",
+    // Produção do SNCR (o login vai ao gov.br de verdade). Treinamento: https://sncr-api.hmg.apps.anvisa.gov.br/api/v1
+    "SNCR_BASE": "https://api-gateway.prd.apps.anvisa.gov.br/api-sncr/api/v1",
     "PSC_BASE": "https://cloud.certillion.com/css/restful/application",
     "PSC_NOME": "REMOTEID",
     "DR_CLIENTES_MEDICO": "CRM-SP-218133",
@@ -18,7 +19,7 @@
     "MODELO_INTERPRETACAO": "@cf/zai-org/glm-5.3",
     "MODELO_PRESCRITOR": "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
     "RNDS_ATIVO": "false",
-    "EMAIL_REMETENTE": "documentos@drgustavomendes.com"
+    "EMAIL_REMETENTE": "apotheca@voither.com"
   },
   "ai": { "binding": "AI" },
   "d1_databases": [
@@ -46,7 +47,7 @@
     // Agente de pesquisa na internet do PrescriberAgent (fábrica TNT).
     { "binding": "TNT", "service": "tnt", "entrypoint": "TntRpc", "props": { "quem": "apotheca" } }
   ],
-  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["documentos@drgustavomendes.com"] }],
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["apotheca@voither.com", "documentos@drgustavomendes.com"] }],
   "secrets_store_secrets": [
     { "binding": "CHAVE_CIFRA", "store_id": "ceac8411b530490b9b473ad7de81f45b", "secret_name": "apotheca-chave-cifra" }
   ]

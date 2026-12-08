@@ -12,6 +12,7 @@ import { interpretarPedido } from "../ia/interpretar";
 import { montar } from "../agentes/montagem";
 import { validar } from "../validador";
 import { inutilizar } from "../sncr/estoque";
+import { linkSncr } from "./sncr";
 import type { Registro } from "../dominio/tipos";
 
 /** Operações expostas a MCP, A2A e RPC. Sempre no escopo de um médico autenticado. */
@@ -89,7 +90,7 @@ export function operacoes(env: Env, medico_id: string) {
     async numeracao() {
       const a = await agente();
       const e = await a.estado();
-      return { ...e.sncr, esperando: e.esperando.numeracao, entrar: await a.entrarSncr() };
+      return { ...e.sncr, esperando: e.esperando.numeracao, pagina: await linkSncr(env, medico_id) };
     },
     async sessao() {
       const a = await agente();

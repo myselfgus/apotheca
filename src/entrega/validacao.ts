@@ -6,11 +6,11 @@ import { conferirPdf, type Conferencia } from "../validacao";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const dataHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
-const TACA = `<svg viewBox="6.3 2.4 11.4 18.3" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10.5h10a5 5 0 0 1-10 0Z"/><path d="M12 15.5V20"/><path d="M9 20h6"/><path d="M13.6 3.2c-1.1-.5-2.4.1-2.4 1.2 0 1.5 2.3 1.4 2.3 2.9 0 1-.9 1.7-2 1.6"/></svg>`;
-const OK = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e7f3ec"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#1f7a4d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const NAO = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#fbeaea"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" fill="none" stroke="#b23a3a" stroke-width="2" stroke-linecap="round"/></svg>`;
+export const TACA = `<svg viewBox="6.3 2.4 11.4 18.3" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10.5h10a5 5 0 0 1-10 0Z"/><path d="M12 15.5V20"/><path d="M9 20h6"/><path d="M13.6 3.2c-1.1-.5-2.4.1-2.4 1.2 0 1.5 2.3 1.4 2.3 2.9 0 1-.9 1.7-2 1.6"/></svg>`;
+export const OK = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e7f3ec"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#1f7a4d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+export const NAO = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#fbeaea"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" fill="none" stroke="#b23a3a" stroke-width="2" stroke-linecap="round"/></svg>`;
 
-const ESTILO = `
+export const ESTILO = `
 :root{--tinta:#0a0a0a;--apagada:#52525b;--linha:#e4e4e7;--topazio:#875806;--suave:#f7f2ea}
 *{box-sizing:border-box}html,body{margin:0;background:#fff;color:var(--tinta)}
 body{font:400 15px/1.55 "Nunito Sans",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
@@ -109,4 +109,16 @@ ${linkValidador ? `<a class="btn pri" id="iti" href="https://validar.iti.gov.br/
 <script>const b=document.getElementById("iti");if(b)b.addEventListener("click",()=>{const u=b.dataset.url;navigator.clipboard?.writeText(u).then(()=>{document.getElementById("copiado").textContent="Endereço copiado. Vale por 10 minutos."}).catch(()=>{document.getElementById("copiado").textContent="Endereço: "+u});});</script>
 </body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer" } });
+}
+
+/** Página do Apotheca no mesmo visual da validação (cabeçalho com a taça, fontes e cartões). */
+export function moldura(titulo: string, corpo: string, status = 200): Response {
+  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${esc(titulo)} · Apotheca</title><meta name="robots" content="noindex">${LINKS_ICONE}
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500&family=Lexend:wght@200;500&family=Nunito+Sans:wght@400;700&family=Schibsted+Grotesk&display=swap">
+<style>${ESTILO}</style></head><body>
+<header class="topo">${TACA}<span>Apotheca</span></header>
+<main>${corpo}</main></body></html>`;
+  return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
 }

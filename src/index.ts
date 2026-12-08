@@ -3,7 +3,8 @@ import type { Env } from "./env";
 import { icone } from "./acesso/icones";
 import { mcpHandler } from "./acesso/mcp";
 import { a2a, cartaoAgente } from "./acesso/a2a";
-import { autorizar, certificado, retornoAssinatura, retornoSncr } from "./acesso/paginas";
+import { autorizar, certificado, retornoAssinatura } from "./acesso/paginas";
+import { entrarSncr, paginaSncr, retornoSncr } from "./acesso/sncr";
 import { operacoes } from "./acesso/operacoes";
 import { arquivoValidador, preflight, validacaoComCodigo, verificacao } from "./entrega";
 
@@ -41,6 +42,8 @@ const site = {
     if (p === "/authorize") return autorizar(request, env);
     if (p === "/autorizar") return retornoAssinatura(env, url);
     if (p === "/certificado") return certificado(request, env);
+    if (p === "/sncr") return paginaSncr(env, url);
+    if (p === "/sncr/entrar") return entrarSncr(env, url);
     const sncr = /^\/entrar\/sncr\/([^/]+)\/([0-9a-f-]{36})$/.exec(p);
     if (sncr) return retornoSncr(env, decodeURIComponent(sncr[1]), sncr[2], url);
     const arq = /^\/d\/([A-Z0-9]{6,16})\/arquivo\/([0-9a-f]{32})(?:\.pdf)?$/i.exec(p);

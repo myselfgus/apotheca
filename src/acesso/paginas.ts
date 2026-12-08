@@ -13,19 +13,6 @@ export function pagina(titulo: string, corpo: string, headers?: Headers, status 
 <body>${corpo}</body></html>`, { status, headers: h });
 }
 
-/** Retorno do gov.br/SNCR: /entrar/sncr/:medico/:nonce?session_id= */
-export async function retornoSncr(env: Env, medico_id: string, nonce: string, url: URL) {
-  const session_id = url.searchParams.get("session_id");
-  if (!session_id) return pagina("Entrada no SNCR", "<h1>Entrada não concluída</h1><p>O gov.br não devolveu a sessão. Abra o link do e-mail de novo.</p>", undefined, 400);
-  try {
-    const r = await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, medico_id)).concluirSncr(nonce, session_id);
-    const total = Object.values(r.saldo).reduce((a, b) => a + b, 0);
-    return pagina("Entrada no SNCR", `<h1>Pronto</h1><p>Entrada no SNCR concluída. ${total} números disponíveis. Os documentos que esperavam numeração continuam sozinhos.</p><p>Pode fechar esta página.</p>`);
-  } catch (e) {
-    return pagina("Entrada no SNCR", `<h1>Entrada não concluída</h1><p class="erro">${esc(e instanceof Error ? e.message : String(e))}</p>`, undefined, 400);
-  }
-}
-
 /** Retorno do PSC: /autorizar?code=&state=<medico>.<nonce> */
 export async function retornoAssinatura(env: Env, url: URL) {
   const code = url.searchParams.get("code"), state = url.searchParams.get("state") ?? "";

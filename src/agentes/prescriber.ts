@@ -10,6 +10,7 @@ import { paraRegistro, porCpf, porNome, type DadosPaciente } from "../dados/paci
 import { NOME_TIPO, TIPOS, type PacienteRegistro, type Recusa, type Registro, type TipoDocumento } from "../dominio/tipos";
 import type { PedidoEstruturado } from "../ia/interpretar";
 import { validar } from "../validador";
+import { linkSncr } from "../acesso/sncr";
 import { montar } from "./montagem";
 import type { MedicoAgent } from "./medico";
 import type { PacienteAgent } from "./paciente";
@@ -341,7 +342,7 @@ export class PrescriberAgent extends Think<Env> {
       }
       if (pronto || parado || Date.now() >= fim) {
         const pendencias: RespostaPrescricao["pendencias"] = [];
-        if (docs.some((d) => d.estado === "aguardando_numeracao")) pendencias.push({ precisa: "sncr", url: (await (await getAgentByName<Env, MedicoAgent>(this.env.MEDICO, (await this.entrada()).medico_id)).entrarSncr()) });
+        if (docs.some((d) => d.estado === "aguardando_numeracao")) pendencias.push({ precisa: "sncr", url: await linkSncr(this.env, (await this.entrada()).medico_id) });
         if (docs.some((d) => d.estado === "aguardando_assinatura")) {
           const url = await (await getAgentByName<Env, MedicoAgent>(this.env.MEDICO, (await this.entrada()).medico_id)).abrirSessaoAssinatura();
           if (url) pendencias.push({ precisa: "assinatura", url });
