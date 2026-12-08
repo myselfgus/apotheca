@@ -65,6 +65,12 @@ function oauth(env: Env) {
 
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    // Endereço principal é o BASE_URL. Pelo endereço .br ficam só o retorno do SNCR e os documentos (QR já impressos);
+    // o resto é redirecionado para o endereço principal.
+    const url = new URL(request.url);
+    const principal = new URL(env.BASE_URL);
+    if (url.hostname !== principal.hostname && url.hostname !== "localhost" && !/^\/(entrar\/sncr\/|d\/|saude$)/.test(url.pathname))
+      return Response.redirect(`${env.BASE_URL}${url.pathname}${url.search}`, 308);
     return oauth(env).fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;

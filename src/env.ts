@@ -25,6 +25,8 @@ export interface Env {
   EMAIL?: { send(m: { to: string; from: { email: string; name?: string }; replyTo?: string; bcc?: string; subject: string; html?: string; text?: string; attachments?: Array<{ content: string | ArrayBuffer | Uint8Array; filename: string; type: string; disposition?: string }> }): Promise<{ messageId: string }> };
   CHAVE_CIFRA: { get(): Promise<string> };
   BASE_URL: string;
+  /** Endereço .br para o retorno do login do SNCR (a Anvisa recusa outros domínios). */
+  SNCR_RETORNO_BASE?: string;
   SNCR_BASE: string;
   PSC_BASE: string;
   PSC_CLIENT_ID: string;
