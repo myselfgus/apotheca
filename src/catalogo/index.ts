@@ -22,12 +22,24 @@ export function tipoPorLista(lista: string | null, extras?: { ret?: boolean }): 
   }
 }
 
+/** Ordem de rigor das listas da Portaria 344: numa associação vale a mais restritiva. */
+const RIGOR = ["A1", "A2", "A3", "B1", "B2", "C2", "C3", "C1", "C4", "C5"];
+export const maisRestritiva = (listas: (string | null)[]) =>
+  listas.filter((l): l is string => !!l).sort((a, b) => (RIGOR.indexOf(a) + 1 || 99) - (RIGOR.indexOf(b) + 1 || 99))[0] ?? null;
+
+/**
+ * Lista do ingrediente, do sal/éster ou da base. Quando o catálogo não traz a base de um sal ou éster
+ * ("isocaproato de testosterona"), usa o nome depois de " de " (testosterona), que é como a Portaria 344 inclui sais e ésteres.
+ */
 export async function listaDoIngrediente(env: Env, ingrediente_id: string): Promise<string | null> {
   const r = await env.CT.prepare(
     `SELECT cl.code FROM substance_classifications sc JOIN controlled_lists cl ON cl.id = sc.controlled_list_id
-     WHERE sc.ingredient_id IN (?1, (SELECT id FROM drug_ingredients WHERE name_norm = (SELECT base_moiety FROM drug_ingredients WHERE id = ?1)))
-     ORDER BY cl.code LIMIT 1`).bind(ingrediente_id).first<{ code: string }>();
-  return r?.code ?? null;
+     WHERE sc.ingredient_id IN (?1,
+       (SELECT id FROM drug_ingredients WHERE name_norm = (SELECT base_moiety FROM drug_ingredients WHERE id = ?1)),
+       (SELECT b.id FROM drug_ingredients b, drug_ingredients i WHERE i.id = ?1 AND instr(i.name_norm, ' de ') > 0
+          AND b.name_norm = substr(i.name_norm, instr(i.name_norm, ' de ') + 4)))
+     ORDER BY cl.code`).bind(ingrediente_id).all<{ code: string }>();
+  return maisRestritiva(r.results.map((x) => x.code));
 }
 
 export async function ehRet(env: Env, ingrediente: string): Promise<boolean> {
@@ -40,6 +52,15 @@ export async function ehRet(env: Env, ingrediente: string): Promise<boolean> {
 }
 
 const normDose = (s: string) => s.toLowerCase().replace(/\s+/g, "").replace(/,0+(?=[a-zµ%])/g, "").replace(/\.0+(?=[a-zµ%])/g, "").replace(",", ".");
+
+/** Quando o catálogo não traz a concentração, ela costuma estar no começo da embalagem: "(30 + 60 + 100 + 60) MG SOL INJ ... X 1 ML". */
+export function concentracaoDaEmbalagem(emb?: string | null): string {
+  const m = /^\s*(\(?[\d.,]+(?:\s*\+\s*[\d.,]+)*\)?\s*(?:MG|MCG|G|UI|%)(?:\s*\/\s*(?:ML|G|DOSE|GOTA))?)/i.exec(emb ?? "");
+  if (!m) return "";
+  const vol = /X\s*([\d.,]+)\s*ML\b/i.exec(emb ?? "");
+  const base = m[1].replace(/\s+/g, " ").replace(/\b(MG|MCG|UI|ML|G)\b/g, (u) => u === "UI" ? "UI" : u === "ML" ? "mL" : u.toLowerCase());
+  return /\//.test(base) || !vol ? base : `${base} em ${vol[1]} mL`;
+}
 
 /** Busca apresentações pelo nome (princípio ativo ou marca) no clinical-terminology. Monofármacos vêm antes das associações. */
 export async function buscar(env: Env, termo: string, limite = 20): Promise<Apresentacao[]> {
@@ -61,17 +82,31 @@ export async function buscar(env: Env, termo: string, limite = 20): Promise<Apre
      WHERE (di.name_norm = ?1 OR di.base_moiety = ?1 OR di.name_norm LIKE ?2 OR p.brand_norm = ?1)
        AND (pr.valid_to IS NULL OR pr.valid_to >= date('now'))
      ORDER BY (p.brand_norm = ?1) DESC, n_ingredientes, (di.name_norm = ?1 OR di.base_moiety = ?1) DESC, pr.strength
-     LIMIT 400`).bind(nome, `%${nome}%`).all<Omit<Apresentacao, "lista_344"> & { n_ingredientes: number }>();
+     LIMIT 400`).bind(nome, `%${nome.split(" ").slice(0, 4).join(" ").slice(0, 40)}%`).all<Omit<Apresentacao, "lista_344"> & { n_ingredientes: number }>();
   const marcaPedida = results.some((r) => norm(r.marca) === nome);
   let filtrados = results.filter((r) => marcaPedida || r.n_ingredientes === 1 || nome.includes(" "));
   if (!filtrados.length) filtrados = results;
   if (dose) { const comDose = filtrados.filter((r) => normDose(r.concentracao ?? "") === dose); if (comDose.length) filtrados = comDose; }
   const listas = new Map<string, string | null>();
+  const lista = async (id: string) => { if (!listas.has(id)) listas.set(id, await listaDoIngrediente(env, id)); return listas.get(id) ?? null; };
   const out: Apresentacao[] = [];
-  for (const a of filtrados.slice(0, limite)) {
-    if (!listas.has(a.ingrediente_id)) listas.set(a.ingrediente_id, await listaDoIngrediente(env, a.ingrediente_id));
-    const { n_ingredientes: _n, ...resto } = a;
-    out.push({ ...resto, lista_344: listas.get(a.ingrediente_id) ?? null });
+  const vistos = new Set<string>();
+  for (const a of filtrados) {
+    if (out.length >= limite) break;
+    if (vistos.has(a.apresentacao_id)) continue;
+    vistos.add(a.apresentacao_id);
+    const { n_ingredientes: n, ...resto } = a;
+    if (n > 1) {
+      // Associação (ex.: Durateston, quatro ésteres na mesma ampola): uma apresentação só, com todos os componentes
+      // e a lista mais restritiva entre eles.
+      const comp = await env.CT.prepare(
+        `SELECT di.id, di.name FROM drug_product_ingredients dpi JOIN drug_ingredients di ON di.id = dpi.ingredient_id
+         WHERE dpi.product_id = (SELECT product_id FROM drug_presentations WHERE id = ?1) ORDER BY di.name`).bind(a.apresentacao_id).all<{ id: string; name: string }>();
+      const ls = await Promise.all(comp.results.map((x) => lista(x.id)));
+      out.push({ ...resto, ingrediente: comp.results.map((x) => x.name).join(" + "), concentracao: a.concentracao ?? concentracaoDaEmbalagem(a.embalagem), lista_344: maisRestritiva(ls) });
+    } else {
+      out.push({ ...resto, concentracao: a.concentracao ?? concentracaoDaEmbalagem(a.embalagem), lista_344: await lista(a.ingrediente_id) });
+    }
   }
   return out;
 }

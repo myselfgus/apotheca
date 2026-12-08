@@ -66,7 +66,8 @@ function limpar(t: string, f: PDFFont): string {
 class Escritor {
   y = A4[1] - M;
   pagina: PDFPage;
-  constructor(public doc: PDFDocument, public f: Fontes) { this.pagina = doc.addPage(A4); marcaDagua(this.pagina); }
+  /** Modelo oficial da Anvisa (notificações e receituário de controle especial): sem logotipo, marca-d'água nem cabeçalho comercial. */
+  constructor(public doc: PDFDocument, public f: Fontes, public oficial = false) { this.pagina = doc.addPage(A4); if (!oficial) marcaDagua(this.pagina); }
 
   /** Texto com espaçamento entre letras (em fração do tamanho, como letter-spacing em em). */
   larguraEspacada(t: string, fonte: PDFFont, tam: number, esp = 0) {
@@ -89,7 +90,7 @@ class Escritor {
     }
     return out;
   }
-  novaPagina() { this.pagina = this.doc.addPage(A4); marcaDagua(this.pagina); this.y = A4[1] - M; }
+  novaPagina() { this.pagina = this.doc.addPage(A4); if (!this.oficial) marcaDagua(this.pagina); this.y = A4[1] - M; }
   garantir(altura: number) { if (this.y - altura < M + 24) this.novaPagina(); }
   paragrafo(t: string, o: { fonte?: PDFFont; tam?: number; x?: number; cor?: RGB; entrelinha?: number } = {}) {
     const fonte = o.fonte ?? this.f.texto, tam = o.tam ?? 10.5, x = o.x ?? M, cor = o.cor ?? TINTA;
@@ -168,8 +169,25 @@ function cabecalho(e: Escritor, r: Registro) {
   e.y = y - 22;
 }
 
+/** Identificação do emitente no modelo oficial: texto, sem marca e sem o fio colorido. */
+function cabecalhoOficial(e: Escritor, r: Registro) {
+  const p = r.prescritor;
+  e.rotulo("Identificação do emitente");
+  e.paragrafo(`${p.nome} · ${p.conselho} ${p.numero}/${p.uf}${p.rqe ? ` · RQE ${p.rqe}` : ""}`, { fonte: e.f.textoForte, tam: 11.5 });
+  const local = [p.local.nome, p.local.endereco, p.local.telefone].filter(Boolean).join(" · ");
+  if (local) e.paragrafo(local, { tam: 9.5, cor: APAGADA });
+  if (p.local.cnes) e.paragrafo(`CNES ${p.local.cnes}`, { tam: 9.5, cor: APAGADA });
+  e.espaco(6); e.regua(); e.espaco(14);
+}
+
 /** QR code em vetor (módulos pretos agrupados por linha), com a taça do Apotheca no centro. Correção de erro alta (H). */
-function desenharQr(p: PDFPage, conteudo: string, x: number, y: number, lado: number) {
+function desenharQr(p: PDFPage, conteudo: string, x: number, y: number, lado: number, comTaca = true) {
+  if (!comTaca) {
+    const q = qrcode(0, "M"); q.addData(conteudo); q.make();
+    const n = q.getModuleCount(), m = lado / n;
+    for (let l = 0; l < n; l++) { let c = 0; while (c < n) { if (!q.isDark(l, c)) { c++; continue; } const ini = c; while (c < n && q.isDark(l, c)) c++; p.drawRectangle({ x: x + ini * m, y: y + lado - (l + 1) * m, width: (c - ini) * m + 0.05, height: m + 0.05, color: rgb(0, 0, 0) }); } }
+    return;
+  }
   const q = qrcode(0, "H");
   q.addData(conteudo);
   q.make();
@@ -212,7 +230,7 @@ function rodape(e: Escritor, r: Registro, baseUrl: string) {
   e.regua(topo, p);
   const url = urlValidacao(baseUrl, r);
   const lado = 94, xQr = M, yQr = topo - 14 - lado;
-  desenharQr(p, url, xQr, yQr, lado);
+  desenharQr(p, url, xQr, yQr, lado, !e.oficial);
   link(e.doc, p, xQr, yQr, lado, lado, url);
 
   const x = xQr + lado + 16, largura = A4[0] - M - x;
@@ -235,22 +253,22 @@ function rodape(e: Escritor, r: Registro, baseUrl: string) {
   const emissao = `Emitido em ${dataBr(r.emitido_em)}, às ${horaBr(r.emitido_em)} (horário de Brasília), por ${quem}, com assinatura digital ICP-Brasil.`;
   for (const l of e.linhas(emissao, 8, f.texto, largura)) { p.drawText(l, { x, y: y - 8, size: 8, font: f.texto, color: APAGADA }); y -= 10.5; }
 
-  marcaApotheca(e, p, A4[0] - M, M - 2);
+  if (!e.oficial) marcaApotheca(e, p, A4[0] - M, M - 2);
   e.escrever(`Documento ${r.codigo}`, M, M - 2, f.numero, 7.5, APAGADA, 0.04, p);
 }
 
 export async function renderizar(r: Registro, baseUrl: string): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const f = await carregarFontes(doc);
-  const e = new Escritor(doc, f);
+  const e = new Escritor(doc, f, NOTIFICACOES.includes(r.tipo) || r.tipo === "RCE");
   const p = r.prescritor, pac = r.paciente;
   const controlado = NOTIFICACOES.includes(r.tipo) || r.tipo === "RCE" || r.tipo === "RET";
 
-  cabecalho(e, r);
+  if (e.oficial) cabecalhoOficial(e, r); else cabecalho(e, r);
 
   // Título do documento
   const tamT = 26;
-  e.escrever(NOME_TIPO[r.tipo], M, e.y - tamT, f.titulo, tamT, TINTA, -0.02);
+  e.escrever(r.tipo === "RCE" ? "Receituário de Controle Especial" : NOME_TIPO[r.tipo], M, e.y - tamT, f.titulo, tamT, TINTA, -0.02);
   e.y -= tamT + 8;
   if (r.sncr?.numero) {
     e.escrever(`Número ${r.sncr.numero}`, M, e.y - 11, f.numeroForte, 11, TINTA, 0.04);
