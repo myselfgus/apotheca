@@ -150,7 +150,7 @@ export async function enviarAoPaciente(env: Env, documento_id: string): Promise<
   if (!obj) return { canal: "email", resultado: "sem_pdf" };
   const nome = NOME_TIPO[d.tipo];
   const primeiro = pac.nome.split(" ")[0];
-  const acesso = (JSON.parse(d.registro_json) as Registro).acesso;
+  const { acesso, substitui } = JSON.parse(d.registro_json) as Registro;
   const link = `${env.BASE_URL}/d/${d.codigo}${acesso ? `/${acesso}` : ""}`;
   const quem = med?.tratamento ? `${med.tratamento} ${med.nome}` : med?.nome ?? "";
   const consultorio = `Consultório ${med?.tratamento === "Dra." ? "da" : "do"} ${quem}`;
@@ -160,7 +160,7 @@ export async function enviarAoPaciente(env: Env, documento_id: string): Promise<
     : `Na farmácia, apresente o arquivo ou o código ${d.codigo}.`;
   const html = layoutApotheca({
     assunto: `${nome} — ${quem}`, base: env.BASE_URL, saudacao: `Olá, ${primeiro}.`,
-    intro: texto(`${forte(quem)} emitiu um documento para você, com assinatura digital ICP-Brasil. O PDF está em anexo.`),
+    intro: texto(`${forte(quem)} emitiu um documento para você, com assinatura digital ICP-Brasil. O PDF está em anexo.${substitui ? ` Ele corrige o documento ${escEmail(substitui)}, que foi cancelado: use só este.` : ""}`),
     corpo: bloco(`${campo("Documento", escEmail(nome))}${acesso ? `${rotulo("Código de acesso")}${codigoGrande(acessoFormatado(acesso))}` : campo("Código", escEmail(d.codigo), true)}`)
       + linha(`${texto(escEmail(comoUsar))}${botao(link, "Abrir o documento")}${linkCru(link)}`),
     assinatura: { nome: consultorio, detalhe: registroMed }, remetente: env.EMAIL_REMETENTE,

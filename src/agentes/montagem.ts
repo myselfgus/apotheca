@@ -17,7 +17,7 @@ async function receitaAnterior(env: Env, paciente_id: string, ingrediente_id: st
 export async function montar(env: Env, est: PedidoEstruturado, prescritor: Prescritor, paciente: PacienteRegistro, pedido_id: string, agora: string): Promise<Rascunho[]> {
   const base = { pedido_id, prescritor, paciente, emitido_em: agora };
   const out: Rascunho[] = [];
-  const receitas = new Map<TipoDocumento, { itens: ItemReceita[]; recusas: Recusa[]; motivo?: Registro["motivo"] }>();
+  const receitas = new Map<TipoDocumento, { itens: ItemReceita[]; recusas: Recusa[]; motivo?: Registro["motivo"]; substitui?: string }>();
 
   for (const d of est.documentos) {
     let motivo: Registro["motivo"];
@@ -53,13 +53,13 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
         }
         // Notificações e o receituário de controle especial eletrônico (modelo da Anvisa) levam um medicamento cada, com número SNCR próprio.
         if (NOTIFICACOES.includes(tipo) || tipo === "RCE") {
-          out.push({ tipo, registro: { ...base, tipo, itens: [item], motivo }, recusas: rec });
+          out.push({ tipo, registro: { ...base, tipo, itens: [item], motivo, substitui: d.substitui }, recusas: rec });
           if (tipo === "NRR" || tipo === "NRT") {
             out.push({ tipo: "TERMO", registro: { ...base, tipo: "TERMO", texto: termoTexto(tipo, item, paciente) }, recusas: [] });
           }
         } else {
           const g = receitas.get(tipo) ?? { itens: [], recusas: [] };
-          g.itens.push(item); g.recusas.push(...rec); g.motivo = g.motivo ?? motivo;
+          g.itens.push(item); g.recusas.push(...rec); g.motivo = g.motivo ?? motivo; g.substitui = g.substitui ?? d.substitui;
           receitas.set(tipo, g);
         }
       }
@@ -71,14 +71,14 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
     out.push({
       tipo,
       registro: {
-        ...base, tipo, motivo, exames: d.exames, texto: d.texto, destino: d.destino,
+        ...base, tipo, motivo, exames: d.exames, texto: d.texto, destino: d.destino, substitui: d.substitui,
         afastamento: d.afastamento_dias ? { dias: d.afastamento_dias, inicio: hoje } : undefined,
         comparecimento: d.comparecimento ? { data: d.comparecimento.data ?? hoje, inicio: d.comparecimento.inicio ?? "", fim: d.comparecimento.fim ?? "" } : undefined,
       },
       recusas: [],
     });
   }
-  for (const [tipo, g] of receitas) out.push({ tipo, registro: { ...base, tipo, itens: g.itens, motivo: g.motivo }, recusas: g.recusas });
+  for (const [tipo, g] of receitas) out.push({ tipo, registro: { ...base, tipo, itens: g.itens, motivo: g.motivo, substitui: g.substitui }, recusas: g.recusas });
   return out;
 }
 

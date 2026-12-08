@@ -39,6 +39,20 @@ interface LinhaDiretorio {
 }
 type Campos = Partial<Omit<LinhaDiretorio, "medico_id">>;
 
+/**
+ * Confere a substituição pedida: o documento antigo tem de ser deste médico, deste paciente e já assinado ou entregue.
+ * Devolve o id do antigo ou a recusa.
+ */
+export async function conferirSubstituicao(env: Env, medico_id: string, paciente_id: string | null, codigo: string): Promise<{ id: string } | Recusa> {
+  const recusa = (regra: string): Recusa => ({ campo: "substitui", regra, onde_buscar: "pedido" });
+  const d = await env.DB.prepare("SELECT id, paciente_id, estado FROM documentos WHERE codigo = ? AND medico_id = ?").bind(codigo.trim().toUpperCase(), medico_id)
+    .first<{ id: string; paciente_id: string; estado: string }>();
+  if (!d) return recusa(`Documento ${codigo} não encontrado entre os documentos deste médico`);
+  if (!paciente_id || d.paciente_id !== paciente_id) return recusa(`O documento ${codigo} é de outro paciente`);
+  if (!["assinado", "entregue"].includes(d.estado)) return recusa(`O documento ${codigo} está ${d.estado} e não pode ser substituído`);
+  return { id: d.id };
+}
+
 export const diretorio = (env: Env, medico_id: string, waitUntil?: (p: Promise<unknown>) => void) => new Diretorio(env, medico_id, waitUntil);
 
 export class Diretorio {
@@ -140,6 +154,11 @@ export class Diretorio {
     for (const r of rascunhos) {
       const doc = await criarDocumento(this.env.DB, { medico_id: this.medicoId, paciente_id: linha.id, pedido_id: ped.id, tipo: r.tipo, registro: r.registro });
       const recusas = [...r.recusas, ...validar({ ...r.registro, documento_id: doc.id, codigo: doc.codigo } as any, r.tipo)];
+      if (r.registro.substitui) {
+        const s = await conferirSubstituicao(this.env, this.medicoId, linha.id, r.registro.substitui);
+        if ("id" in s) await this.env.DB.prepare("UPDATE documentos SET substitui_id = ? WHERE id = ?").bind(s.id, doc.id).run();
+        else recusas.push(s);
+      }
       if (recusas.length) { await gravarRecusas(this.env.DB, doc.id, recusas); continue; }
       await this.env.EMISSAO.create({ id: doc.id, params: { documento_id: doc.id, medico_id: this.medicoId } });
     }

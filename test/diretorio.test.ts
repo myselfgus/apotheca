@@ -34,3 +34,31 @@ describe("diretório do médico", () => {
     expect((await d.estado()).assinatura.certificado_a1).toBeNull();
   });
 });
+
+describe("substituição de documento", () => {
+  beforeAll(async () => {
+    const db = (env as any).DB;
+    await semearMedico(db);
+    await db.prepare("INSERT OR IGNORE INTO pacientes (id, medico_id, cpf, nome) VALUES ('pac_2','CRM-SP-123456','52998224725','Outro Paciente')").run();
+    const doc = (id: string, codigo: string, pac: string, estado: string) =>
+      db.prepare("INSERT OR IGNORE INTO documentos (id, codigo, medico_id, paciente_id, pedido_id, tipo, estado, registro_json) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(id, codigo, "CRM-SP-123456", pac, "ped_1", "RECEITA_SIMPLES", estado, "{}").run();
+    await doc("doc_ok", "ANTIGO0001", "pac_1", "entregue");
+    await doc("doc_rasc", "ANTIGO0002", "pac_1", "rascunho");
+    await doc("doc_outro", "ANTIGO0003", "pac_2", "entregue");
+  });
+  const conferir = async (codigo: string) => (await import("../src/diretorio")).conferirSubstituicao(e(), "CRM-SP-123456", "pac_1", codigo);
+
+  it("aceita documento entregue do mesmo paciente", async () => {
+    expect(await conferir("antigo0001")).toEqual({ id: "doc_ok" });
+  });
+  it("recusa documento de outro paciente", async () => {
+    expect(await conferir("ANTIGO0003")).toMatchObject({ campo: "substitui", regra: expect.stringMatching(/outro paciente/) });
+  });
+  it("recusa documento que ainda não foi assinado", async () => {
+    expect(await conferir("ANTIGO0002")).toMatchObject({ campo: "substitui", regra: expect.stringMatching(/rascunho/) });
+  });
+  it("recusa código que não existe", async () => {
+    expect(await conferir("NAOEXISTE1")).toMatchObject({ campo: "substitui", regra: expect.stringMatching(/não encontrado/) });
+  });
+});

@@ -119,6 +119,18 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
       if (d.estado === "assinado") await mudarEstado(this.env.DB, documento_id, "entregue", "apotheca", { canal: r.canal, resultado: r.resultado });
       return r;
     });
+
+    // Correção: o documento novo já foi entregue, então o antigo sai (entregue → substituído; só assinado → cancelado).
+    await passo("substituir", async () => {
+      const d = (await obterDocumento(this.env.DB, documento_id))!;
+      if (!d.substitui_id) return null;
+      const antigo = await obterDocumento(this.env.DB, d.substitui_id);
+      if (!antigo || antigo.medico_id !== medico_id || antigo.paciente_id !== d.paciente_id) return null;
+      const dados = { substituido_por: d.codigo, documento_novo: d.id };
+      if (antigo.estado === "entregue") await mudarEstado(this.env.DB, antigo.id, "substituido", medico_id, dados);
+      else if (antigo.estado === "assinado") await mudarEstado(this.env.DB, antigo.id, "cancelado", medico_id, { ...dados, motivo: "substituído" });
+      return { antigo: antigo.codigo };
+    });
   }
 }
 export { b64, deb64 };

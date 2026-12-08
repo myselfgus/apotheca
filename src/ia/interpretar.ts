@@ -13,6 +13,8 @@ export interface PedidoEstruturado {
     afastamento_dias?: number;
     destino?: string;
     comparecimento?: { data?: string; inicio?: string; fim?: string };
+    /** Código de um documento já emitido para o paciente que este corrige (o antigo sai quando o novo é entregue). */
+    substitui?: string;
   }>;
 }
 

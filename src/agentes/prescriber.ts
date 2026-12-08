@@ -12,7 +12,7 @@ import type { PedidoEstruturado } from "../ia/interpretar";
 import { validar } from "../validador";
 import { linkEntrarSncr } from "../acesso/sncr";
 import { montar } from "./montagem";
-import { diretorio } from "../diretorio";
+import { conferirSubstituicao, diretorio } from "../diretorio";
 import { historico, medicamentosEmUso } from "../dados/historico";
 import { guardarPedido, lembrar, perfilMedico, perfilPaciente } from "./memoria";
 import { marcar, rastrear } from "../rastreio";
@@ -36,6 +36,8 @@ export interface DocumentoEmitido {
   id: string; tipo: TipoDocumento; estado: string; codigo: string; acesso: string | null; link: string; recusas: Recusa[];
   /** Para mostrar: nome do tipo, paciente e o conteúdo em linhas curtas. */
   nome: string; paciente: string; linhas: string[];
+  /** Código do documento que este corrige (o antigo é cancelado quando este é entregue). */
+  substitui?: string;
 }
 
 export interface RespostaPrescricao {
@@ -67,7 +69,7 @@ Seu trabalho é completar o que falta, pesquisando, sem perguntar ao médico o q
 - Limites: controle especial vai até 60 dias de tratamento por receita (antiepilépticos e antiparkinsonianos até 6 meses). Nunca divida um medicamento em mais de um item ou documento para passar do limite: monte até o limite e diga que o resto vai numa próxima receita.
 - CID: use cid quando o médico der o diagnóstico em palavras.
 - Dados públicos que faltarem: pesquisar_web.
-- Memória: memoria guarda o que já aconteceu em pedidos anteriores do médico (como ele costuma prescrever) e do paciente (o que foi pedido e emitido, decisões). Consulte quando o pedido não diz apresentação, quantidade ou posologia, ou quando fala de algo de antes ("o de sempre", "renovar"). O que o médico escreveu no pedido vale mais que a memória. Dose só entra se estiver também no historico ou no PatientAgent; a memória sozinha não basta para dose.
+- Correção: quando o pedido corrige ou muda um documento já emitido para este paciente (\"na verdade\", \"muda para\", \"corrige\", \"troca\"), monte o documento novo completo e ponha em substitui o código do documento antigo (o código está nas respostas anteriores desta conversa ou no historico). O antigo é cancelado sozinho quando o novo for entregue. Renovação ou receita nova não é correção: não use substitui.\n- Memória: memoria guarda o que já aconteceu em pedidos anteriores do médico (como ele costuma prescrever) e do paciente (o que foi pedido e emitido, decisões). Consulte quando o pedido não diz apresentação, quantidade ou posologia, ou quando fala de algo de antes ("o de sempre", "renovar"). O que o médico escreveu no pedido vale mais que a memória. Dose só entra se estiver também no historico ou no PatientAgent; a memória sozinha não basta para dose.
 
 Monte os documentos e chame conferir. Cada recusa diz o campo, a regra e onde buscar: resolva e confira de novo. Quando conferir não tiver recusas, chame emitir uma única vez com o mesmo conteúdo. O DoctorAgent confere e dá o ok antes de qualquer emissão.
 
@@ -84,6 +86,7 @@ const documento = z.object({
   itens: opt(z.array(item)), exames: opt(z.array(z.string())), texto: opt(z.string()), cid: opt(z.string()),
   afastamento_dias: opt(z.number()), destino: opt(z.string()),
   comparecimento: opt(z.object({ data: opt(z.string()), inicio: opt(z.string()), fim: opt(z.string()) })),
+  substitui: opt(z.string()).describe("Código de um documento já emitido para este paciente que este documento corrige (ex.: XWHRSKBK7T). Quando o novo for entregue, o antigo é cancelado e marcado como substituído. Só para correção; renovação é documento novo, sem substitui."),
 });
 const refPaciente = z.object({
   slug: opt(z.string()).describe("Nome da pasta do paciente (vem da ferramenta paciente)."),
@@ -145,7 +148,14 @@ export async function conferirMontagem(env: Env, medico_id: string, m: z.infer<t
   if ("candidatos" in pac) return { paciente: null, pacienteProblema: pac, est: null, documentos: [] as ReturnType<typeof resumoRascunho>[] };
   const est = limpo({ paciente: { nome: pac.dados.nome, cpf: pac.dados.cpf }, documentos: m.documentos }) as PedidoEstruturado;
   const rascunhos = await montar(env, est, prescritor(medico), pac.registro, "previa", new Date().toISOString());
-  const documentos = rascunhos.map((r) => resumoRascunho(r.tipo, r.registro as Registro, [...r.recusas, ...validar({ ...r.registro, documento_id: "previa", codigo: "previa" } as Registro, r.tipo)]));
+  const documentos = await Promise.all(rascunhos.map(async (r) => {
+    const recusas = [...r.recusas, ...validar({ ...r.registro, documento_id: "previa", codigo: "previa" } as Registro, r.tipo)];
+    if (r.registro.substitui) {
+      const s = await conferirSubstituicao(env, medico_id, pac.registro.id !== "novo" ? pac.registro.id : null, r.registro.substitui);
+      if (!("id" in s)) recusas.push(s);
+    }
+    return { ...resumoRascunho(r.tipo, r.registro as Registro, recusas), ...(r.registro.substitui ? { substitui: r.registro.substitui } : {}) };
+  }));
   return { paciente: pac, pacienteProblema: null, est, documentos };
 }
 
@@ -405,12 +415,13 @@ export class PrescriberPaciente extends Think<Env> {
           ...(reg.destino ? [`Para: ${reg.destino}`] : []),
           ...(reg.motivo ? [`CID-10 ${reg.motivo.codigo}${reg.motivo.descricao ? ` · ${reg.motivo.descricao}` : ""}`] : []),
           ...(reg.texto && !(reg.itens?.length) ? [reg.texto.slice(0, 280)] : []),
+          ...(reg.substitui ? [`Substitui o documento ${reg.substitui}`] : []),
         ];
         return {
           id: d.id, tipo: d.tipo, estado: d.estado, codigo: d.codigo, acesso: reg.acesso ?? null,
           link: `${this.env.BASE_URL}/d/${d.codigo}${reg.acesso ? `/${reg.acesso}` : ""}`,
           recusas: d.recusas_json ? JSON.parse(d.recusas_json) : [],
-          nome: NOME_TIPO[d.tipo], paciente: reg.paciente?.nome ?? "", linhas,
+          nome: NOME_TIPO[d.tipo], paciente: reg.paciente?.nome ?? "", linhas, ...(reg.substitui ? { substitui: reg.substitui } : {}),
         };
       });
       const pronto = docs.length > 0 && docs.every((d) => ESTADOS_FINAIS.has(d.estado));
@@ -428,7 +439,7 @@ export class PrescriberPaciente extends Think<Env> {
         }
         const estado: RespostaPrescricao["estado"] = pronto ? "emitido" : pendencias.length ? "aguardando" : docs.some((d) => d.recusas.length) ? "pendente" : "em_andamento";
         // O texto do modelo foi escrito antes da assinatura; o estado real vem dos documentos.
-        const lista = docs.map((d) => `${NOME_TIPO[d.tipo]} (código ${d.codigo}${d.acesso ? `, acesso ${d.acesso}` : ""})`).join("; ");
+        const lista = docs.map((d) => `${NOME_TIPO[d.tipo]} (código ${d.codigo}${d.acesso ? `, acesso ${d.acesso}` : ""}${d.substitui ? `; substitui ${d.substitui}, que fica cancelado` : ""})`).join("; ");
         const texto = estado === "emitido" ? `Emitido e assinado: ${lista}. Enviado ao paciente por e-mail e guardado na pasta dele.`
           : estado === "aguardando" ? `Documentos prontos esperando o médico: ${pendencias.map((x) => (x.precisa === "sncr" ? "entrar no SNCR (gov.br) para numerar" : "autorizar a assinatura")).join(" e ")}. ${lista}.`
           : estado === "em_andamento" ? `Em emissão: ${lista}. O paciente recebe por e-mail quando terminar.`

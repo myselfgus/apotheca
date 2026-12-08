@@ -98,6 +98,7 @@ sequenceDiagram
     W->>W: PDF assinado (PAdES) e registro
     W->>Pa: e-mail com link e código de acesso
     W->>W: cópia na pasta do paciente
+    W->>W: se for correção, cancela o documento anterior
     P-->>C: documentos, links, códigos
     C-->>M: "Emitido e assinado"
 ```
@@ -243,6 +244,8 @@ stateDiagram-v2
     cancelado --> [*]
     substituido --> [*]
 ```
+
+**Correção de um documento já emitido.** Quando o médico corrige um pedido anterior ("na verdade, faz com 2 caixas"), o PrescriberPaciente emite o documento novo apontando qual ele substitui. O código confere que o antigo é do mesmo médico e do mesmo paciente e que já foi assinado ou entregue. O antigo só sai quando o novo é entregue: entregue vira `substituido`, só assinado vira `cancelado`. O e-mail ao paciente avisa que o anterior foi cancelado, e a página de verificação do antigo mostra que ele foi substituído.
 
 Cada mudança de estado gera um evento numa tabela **só de acréscimo**: gatilhos do banco impedem alterar ou apagar, e cada evento leva o hash do anterior, formando uma cadeia verificável.
 
