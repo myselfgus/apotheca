@@ -36,8 +36,9 @@ export function quantidadeExtenso(q: string) {
 }
 
 /** Nome, concentração e forma do item (campos separados quando vieram do catálogo; senão, da descrição). */
+const unidades = (t: string) => t.replace(/\b(\d[\d.,]*)\s*(MG|MCG|ML|G)\b/g, (_, n, u) => `${n} ${u === "ML" ? "mL" : u.toLowerCase()}`).replace(/\bMG\b/g, "mg");
 export function partesDoItem(it: ItemReceita): { nome: string; concentracao: string; forma: string } {
-  if (it.substancia) return { nome: it.substancia, concentracao: it.concentracao ?? "", forma: it.forma ?? "" };
+  if (it.substancia) return { nome: it.substancia, concentracao: unidades(it.concentracao ?? ""), forma: it.forma ?? "" };
   const [antes, depois = ""] = it.descricao.split(" — ");
   const m = /^(.*?)\s+((?:\(?[\d.,]+(?:\s*\+\s*[\d.,]+)*\)?\s*(?:mg|mcg|µg|g|UI|ml|mL|%)(?:\/\s*\d*\s*\w+)?(?:\s+em\s+[\d.,]*\s*\w+)?)(?:.*)?)$/i.exec(antes.trim());
   const forma = depois.replace(/\s*\(([^)]*)\)\s*$/, "").trim();
@@ -83,7 +84,8 @@ function desenharQr(p: PDFPage, H: number, conteudo: string, x0: number, topo: n
 
 function enderecoPaciente(e?: Registro["paciente"]["endereco"]) {
   if (!e) return "";
-  return [[e.logradouro, e.numero].filter(Boolean).join(", "), e.complemento, e.bairro, [e.cidade, e.uf].filter(Boolean).join("/"), e.cep ? `CEP ${e.cep}` : ""].filter(Boolean).join(" · ");
+  const cep = e.cep?.replace(/\D/g, "").replace(/^(\d{5})(\d{3})$/, "$1-$2");
+  return [[e.logradouro, e.numero].filter(Boolean).join(", "), e.complemento, e.bairro, [e.cidade, e.uf].filter(Boolean).join("/"), cep ? `CEP ${cep}` : ""].filter(Boolean).join(" · ");
 }
 const dataHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
 
@@ -136,7 +138,12 @@ export async function renderizarModeloAnvisa(r: Registro, baseUrl: string, model
     c.linha(partes.concentracao, L.conc[2] + 6, base(L.conc), dirPresc - L.conc[2] - 6, 12);
     c.linha([partes.forma, it.via ? `uso ${it.via}` : ""].filter(Boolean).join(" · "), L.forma[2] + 6, base(L.forma), dirPresc - L.forma[2] - 6, 12);
     c.linha(it.quantidade ? quantidadeExtenso(it.quantidade) : "", L.qtd[2] + 6, base(L.qtd), dirPresc - L.qtd[2] - 6, 12);
-    const poso = [[it.dose, it.frequencia, it.duracao_dias ? `por ${it.duracao_dias} dias` : ""].filter(Boolean).join(", "), it.instrucoes ?? ""].filter(Boolean).join(".\n");
+    const regime = [it.dose, it.frequencia, it.duracao_dias ? `por ${it.duracao_dias} dias` : ""].filter(Boolean).join(", ");
+    // Instrução que só repete a posologia (ex.: "Tomar 1 comprimido à noite") não entra de novo.
+    const palavras = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[a-z0-9]+/g) ?? [];
+    const noRegime = new Set(palavras(regime));
+    const repete = !!it.instrucoes && palavras(it.instrucoes).filter((w) => !["tomar", "usar", "de", "a", "o", "ao", "por"].includes(w)).every((w) => noRegime.has(w));
+    const poso = [regime, repete ? "" : it.instrucoes ?? ""].filter(Boolean).join(".\n");
     const fundo = L.caixa_prescricao[3] - (r.motivo ? 26 : 8);
     c.bloco(poso, L.poso[0], abaixo(L.poso) + 4, dirPresc - L.poso[0], fundo, 12, 1.4);
     if (r.motivo) c.linha(`Indicação: CID-10 ${r.motivo.codigo}${r.motivo.descricao ? ` · ${r.motivo.descricao}` : ""}`, L.poso[0], L.caixa_prescricao[3] - 10, dirPresc - L.poso[0], 10);
