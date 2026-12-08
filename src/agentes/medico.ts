@@ -79,7 +79,11 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
       return { pedido_id: ped.id, repetido: false, documentos: [], recusas: [recusa] };
     }
     const ped = await criarPedido(this.env.DB, { medico_id: this.medicoId, paciente_id: linha.id, origem: e.origem, texto: e.texto, chave: e.chave, estruturado: est });
-    if (!ped.novo) return { pedido_id: ped.id, repetido: true, documentos: await this.resumo(ped.id) };
+    if (!ped.novo) {
+      // Pedido repetido: documento que ficou em rascunho sem recusas (a emissão não chegou a começar) é retomado.
+      for (const d of await this.resumo(ped.id)) if (d.estado === "rascunho" && !d.recusas.length) await this.retomar(d.id).catch(() => undefined);
+      return { pedido_id: ped.id, repetido: true, documentos: await this.resumo(ped.id) };
+    }
 
     const agora = new Date().toISOString();
     const rascunhos = await montar(this.env, est, prescritor(medico), paraRegistro(linha), ped.id, agora);
