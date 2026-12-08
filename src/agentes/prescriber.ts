@@ -47,7 +47,7 @@ export interface RespostaPrescricao {
 }
 
 const ESTADOS_FINAIS = new Set(["assinado", "entregue", "dispensado", "cancelado"]);
-const ESTADOS_ESPERA = new Set(["aguardando_numeracao", "aguardando_assinatura"]);
+// aguardando_assinatura é passageiro com o A1 instalado; só para quando o MedicoAgent registrou que espera o médico.
 const ESPERA_MAX_MS = 75_000;
 
 const SISTEMA = `Você é o PrescriberAgent do Apotheca. Recebe o pedido de um médico e prepara os documentos que ele pediu (receitas comuns e de controle especial, notificações, atestados, declarações, pedidos de exame, encaminhamentos, relatórios, laudos), para o médico assinar.
@@ -334,7 +334,11 @@ export class PrescriberAgent extends Think<Env> {
         recusas: d.recusas_json ? JSON.parse(d.recusas_json) : [],
       }));
       const pronto = docs.length > 0 && docs.every((d) => ESTADOS_FINAIS.has(d.estado));
-      const parado = docs.some((d) => ESTADOS_ESPERA.has(d.estado) || d.recusas.length);
+      let parado = docs.some((d) => d.estado === "aguardando_numeracao" || d.recusas.length);
+      if (!parado && docs.some((d) => d.estado === "aguardando_assinatura")) {
+        const est = await (await getAgentByName<Env, MedicoAgent>(this.env.MEDICO, (await this.entrada()).medico_id)).estado();
+        parado = est.esperando.assinatura > 0;
+      }
       if (pronto || parado || Date.now() >= fim) {
         const pendencias: RespostaPrescricao["pendencias"] = [];
         if (docs.some((d) => d.estado === "aguardando_numeracao")) pendencias.push({ precisa: "sncr", url: (await (await getAgentByName<Env, MedicoAgent>(this.env.MEDICO, (await this.entrada()).medico_id)).entrarSncr()) });
@@ -347,6 +351,7 @@ export class PrescriberAgent extends Think<Env> {
         const lista = docs.map((d) => `${NOME_TIPO[d.tipo]} (código ${d.codigo}${d.acesso ? `, acesso ${d.acesso}` : ""})`).join("; ");
         const texto = estado === "emitido" ? `Emitido e assinado: ${lista}. Enviado ao paciente por e-mail e guardado na pasta dele.`
           : estado === "aguardando" ? `Documentos prontos esperando o médico: ${pendencias.map((x) => (x.precisa === "sncr" ? "entrar no SNCR (gov.br) para numerar" : "autorizar a assinatura")).join(" e ")}. ${lista}.`
+          : estado === "em_andamento" ? `Em emissão: ${lista}. O paciente recebe por e-mail quando terminar.`
           : mensagem;
         return { estado, pedido_id, documentos: docs, pendencias, mensagem: texto };
       }
