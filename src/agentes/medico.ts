@@ -119,7 +119,7 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
   async entrarSncr(): Promise<string> {
     const nonce = crypto.randomUUID();
     this.setState({ ...this.state, fluxos: { ...this.limparFluxos(this.state.fluxos), [nonce]: { tipo: "sncr", criado: Date.now() } } });
-    return urlLogin(this.env.SNCR_BASE, `${this.env.BASE_URL}/entrar/sncr/${encodeURIComponent(this.medicoId)}/${nonce}`);
+    return urlLogin(this.env.SNCR_BASE, `${this.env.SNCR_RETORNO_BASE || this.env.BASE_URL}/entrar/sncr/${encodeURIComponent(this.medicoId)}/${nonce}`);
   }
 
   async concluirSncr(nonce: string, session_id: string) {

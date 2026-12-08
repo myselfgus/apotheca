@@ -3,10 +3,12 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  "routes": [{ "pattern": "apotheca.drgustavo.med.br", "custom_domain": true }],
+  "routes": [{ "pattern": "apotheca.voither.com", "custom_domain": true }, { "pattern": "apotheca.drgustavo.med.br", "custom_domain": true }],
   "observability": { "enabled": true },
   "vars": {
-    "BASE_URL": "https://apotheca.drgustavo.med.br",
+    "BASE_URL": "https://apotheca.voither.com",
+    // O SNCR (Anvisa) só aceita endereço de retorno .br: o login do gov.br volta por este endereço.
+    "SNCR_RETORNO_BASE": "https://apotheca.drgustavo.med.br",
     "SNCR_BASE": "https://sncr-api.hmg.apps.anvisa.gov.br/api/v1",
     "PSC_BASE": "https://cloud.certillion.com/css/restful/application",
     "PSC_NOME": "REMOTEID",
