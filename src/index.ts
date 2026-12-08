@@ -1,3 +1,4 @@
+import type { PrescriberAgent } from "./agentes/prescriber";
 import { diretorio } from "./diretorio";
 import type { Registro } from "./dominio/tipos";
 import { chaveModelo, renderizarModeloAnvisa } from "./render/modelo-anvisa";
@@ -50,6 +51,9 @@ const site = {
         try { const r = await (await env.MEMORIA.getProfile(perfilTeste)).recall("medicamentos prescritos", { responseLength: "short" }); return Response.json({ ok: true, resposta: r.answer, encontrados: r.count }); }
         catch (err) { return Response.json({ ok: false, erro: String((err as Error)?.message ?? err).slice(0, 500), nome: (err as Error)?.name }); }
       }
+      // Recomeça a conversa do subagente de um paciente (ex.: depois de testes).
+      const limpar = (b as { limpar_conversa?: string }).limpar_conversa;
+      if (limpar) return Response.json(await (await getAgentByName<Env, PrescriberAgent>(env.PRESCRIBER, b.medico_id)).limparConversa(limpar));
       // Teste da memória: grava, consulta e apaga um perfil de teste.
       if ((b as { teste_memoria?: boolean }).teste_memoria) {
         if (!env.MEMORIA) return Response.json({ memoria: false });
