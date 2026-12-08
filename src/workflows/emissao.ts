@@ -1,0 +1,113 @@
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+import { NonRetryableError } from "cloudflare:workflows";
+import { getAgentByName } from "agents";
+import type { Env } from "../env";
+import type { MedicoAgent, Pendencia } from "../agentes/medico";
+import { CONTROLADOS, type Registro } from "../dominio/tipos";
+import { gravarRecusas, gravarRegistro, mudarEstado, obterDocumento } from "../dados/documentos";
+import { registrarEvento, sha256Hex } from "../dados/eventos";
+import { validar } from "../validador";
+import { renderizar } from "../render";
+import { embutirAssinatura, prepararPdf } from "../assinatura/pades";
+import { marcarUsado } from "../sncr/estoque";
+import { avisarMedico, enviarAoPaciente, enviarRepm } from "../entrega";
+
+type Params = { documento_id: string; medico_id: string };
+const ESPERA = "7 days" as const;
+const pendente = (x: unknown): x is Pendencia => !!x && typeof x === "object" && "precisa" in x;
+const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+const deb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+/** Um fluxo por documento: validar → numerar → montar → assinar → registrar → entregar. */
+export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
+  async run(ev: WorkflowEvent<Params>, step: WorkflowStep) {
+    const { documento_id, medico_id } = ev.payload;
+    const medico = () => getAgentByName<Env, MedicoAgent>(this.env.MEDICO, medico_id);
+
+    const tipo = await step.do("validar", async () => {
+      const d = await obterDocumento(this.env.DB, documento_id);
+      if (!d) throw new NonRetryableError("documento não encontrado");
+      if (d.medico_id !== medico_id) throw new NonRetryableError("documento de outro médico");
+      if (d.estado !== "rascunho") return d.tipo;
+      const recusas = validar(JSON.parse(d.registro_json) as Registro, d.tipo);
+      if (recusas.length) { await gravarRecusas(this.env.DB, documento_id, recusas); throw new NonRetryableError(`recusas: ${recusas.map((r) => r.campo).join(", ")}`); }
+      await mudarEstado(this.env.DB, documento_id, "validado", "apotheca");
+      return d.tipo;
+    });
+
+    if (CONTROLADOS.includes(tipo)) {
+      for (let tentativa = 0; ; tentativa++) {
+        const r = await step.do(`numerar-${tentativa}`, async () => {
+          const d = (await obterDocumento(this.env.DB, documento_id))!;
+          if (d.numero_sncr) return { numero: d.numero_sncr };
+          const res = await (await medico()).reservarNumero(documento_id, tipo);
+          if (pendente(res)) {
+            if (d.estado === "validado") await mudarEstado(this.env.DB, documento_id, "aguardando_numeracao", "apotheca");
+            if (tentativa === 0 && res.url) await avisarMedico(this.env, medico_id, "sncr", res.url).catch(() => false);
+            return res;
+          }
+          const reg = JSON.parse(d.registro_json) as Registro;
+          reg.sncr = { numero: res.numero };
+          await this.env.DB.prepare("UPDATE documentos SET numero_sncr = ?, registro_json = ? WHERE id = ?").bind(res.numero, JSON.stringify(reg), documento_id).run();
+          await mudarEstado(this.env.DB, documento_id, "numerado", "apotheca", { numero: res.numero });
+          return res;
+        });
+        if (!pendente(r)) break;
+        if (tentativa >= 30) throw new NonRetryableError("numeração SNCR não obtida");
+        try { await step.waitForEvent(`esperar-sncr-${tentativa}`, { type: "sncr", timeout: ESPERA }); } catch { /* prazo de espera vencido: tenta de novo */ }
+      }
+    }
+
+    const preparado = await step.do("montar", async () => {
+      const d = (await obterDocumento(this.env.DB, documento_id))!;
+      const reg = JSON.parse(d.registro_json) as Registro;
+      const pdf = await renderizar(reg, this.env.BASE_URL);
+      const p = await prepararPdf(pdf, { nome: reg.prescritor.nome, motivo: `Emissão de ${reg.tipo}`, local: reg.prescritor.local.endereco });
+      const chave = `pre/${documento_id}.pdf`;
+      await this.env.DOCS.put(chave, p.pdf);
+      if (d.estado === "validado" || d.estado === "numerado") await mudarEstado(this.env.DB, documento_id, "aguardando_assinatura", "apotheca", { hash: p.hashBase64 });
+      return { chave, byteRange: p.byteRange, hashBase64: p.hashBase64 };
+    });
+
+    let cms = "";
+    for (let tentativa = 0; ; tentativa++) {
+      const r = await step.do(`assinar-${tentativa}`, async () => {
+        const res = await (await medico()).assinar(documento_id, preparado.hashBase64);
+        if (pendente(res) && res.url && tentativa === 0) await avisarMedico(this.env, medico_id, "assinatura", res.url).catch(() => false);
+        return res;
+      });
+      if (!pendente(r)) { cms = r.cms; break; }
+      if (tentativa >= 30) throw new NonRetryableError("assinatura não autorizada");
+      try { await step.waitForEvent(`esperar-assinatura-${tentativa}`, { type: "assinatura", timeout: ESPERA }); } catch { /* prazo de espera vencido: tenta de novo */ }
+    }
+
+    await step.do("registrar", async () => {
+      const obj = await this.env.DOCS.get(preparado.chave);
+      if (!obj) throw new Error("PDF preparado sumiu");
+      const final = embutirAssinatura({ pdf: new Uint8Array(await obj.arrayBuffer()), byteRange: preparado.byteRange as [number, number, number, number], hashBase64: preparado.hashBase64 }, cms);
+      const d = (await obterDocumento(this.env.DB, documento_id))!;
+      const chave = `docs/${d.medico_id}/${documento_id}.pdf`;
+      await this.env.DOCS.put(chave, final, { httpMetadata: { contentType: "application/pdf" } });
+      const reg = JSON.parse(d.registro_json) as Registro;
+      reg.assinatura = { tipo: "qualificada", hash_sha256: await sha256Hex(final) };
+      await gravarRegistro(this.env.DB, documento_id, reg);
+      await this.env.DB.prepare("UPDATE documentos SET pdf_key = ? WHERE id = ?").bind(chave, documento_id).run();
+      if (d.numero_sncr) await marcarUsado(this.env.DB, d.tipo, d.numero_sncr);
+      if (d.estado === "aguardando_assinatura") await mudarEstado(this.env.DB, documento_id, "assinado", d.medico_id, { pdf_sha256: reg.assinatura.hash_sha256 });
+      await this.env.DOCS.delete(preparado.chave);
+      return chave;
+    });
+
+    await step.do("entregar", async () => {
+      const r = await enviarAoPaciente(this.env, documento_id);
+      await this.env.DB.prepare("INSERT INTO entregas (id, documento_id, canal, destino, resultado) VALUES (?,?,?,?,?)")
+        .bind(`ent_${crypto.randomUUID().replace(/-/g, "")}`, documento_id, r.canal, r.destino ?? null, r.resultado).run();
+      const rnds = await enviarRepm(this.env, documento_id);
+      await registrarEvento(this.env.DB, { documento_id, quem: "apotheca", tipo: "entrega", dados: { ...r, rnds } });
+      const d = (await obterDocumento(this.env.DB, documento_id))!;
+      if (d.estado === "assinado") await mudarEstado(this.env.DB, documento_id, "entregue", "apotheca", { canal: r.canal, resultado: r.resultado });
+      return r;
+    });
+  }
+}
+export { b64, deb64 };
