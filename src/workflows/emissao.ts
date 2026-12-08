@@ -11,7 +11,7 @@ import { renderizar } from "../render";
 import { embutirAssinatura, prepararPdf } from "../assinatura/pades";
 import { filtroDoModo, modoAssinatura } from "../assinatura/a1";
 import { marcarUsado } from "../sncr/estoque";
-import { avisarMedico, enviarAoPaciente, enviarRepm } from "../entrega";
+import { avisarMedico, enviarAoPaciente, enviarRepm, guardarNaPasta } from "../entrega";
 
 type Params = { documento_id: string; medico_id: string };
 const ESPERA = "7 days" as const;
@@ -107,7 +107,8 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
       await this.env.DB.prepare("INSERT INTO entregas (id, documento_id, canal, destino, resultado) VALUES (?,?,?,?,?)")
         .bind(`ent_${crypto.randomUUID().replace(/-/g, "")}`, documento_id, r.canal, r.destino ?? null, r.resultado).run();
       const rnds = await enviarRepm(this.env, documento_id);
-      await registrarEvento(this.env.DB, { documento_id, quem: "apotheca", tipo: "entrega", dados: { ...r, rnds } });
+      const pasta = await guardarNaPasta(this.env, documento_id).catch((e) => `erro: ${String(e).slice(0, 200)}`);
+      await registrarEvento(this.env.DB, { documento_id, quem: "apotheca", tipo: "entrega", dados: { ...r, rnds, pasta } });
       const d = (await obterDocumento(this.env.DB, documento_id))!;
       if (d.estado === "assinado") await mudarEstado(this.env.DB, documento_id, "entregue", "apotheca", { canal: r.canal, resultado: r.resultado });
       return r;

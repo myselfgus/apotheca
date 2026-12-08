@@ -1,5 +1,29 @@
 import type { MedicoAgent } from "./agentes/medico";
 import type { PacienteAgent } from "./agentes/paciente";
+import type { PrescriberAgent } from "./agentes/prescriber";
+
+/** Dados do paciente para a receita, entregues pelo PatientAgent (wsk), que pergunta ao cadastro do consultório. */
+export interface DadosReceitaWsk {
+  slug: string; nome: string; cpf: string | null; nascimento: string | null; sexo: string | null; email: string | null; telefone: string | null;
+  endereco: { logradouro: string; numero: string; complemento?: string; bairro?: string; cidade: string; uf: string; cep?: string } | null;
+}
+/** RPC do wsk (entrypoint WskRPC): PatientAgent de cada paciente e a pasta arquivos/ dele. */
+export interface WskRpc extends Rpc.WorkerEntrypointBranded {
+  dadosParaReceita(slug: string): Promise<DadosReceitaWsk | null>;
+  buscarPaciente(termo: string): Promise<Array<{ slug: string; nome: string; cpf: string | null }>>;
+  perguntarAoPaciente(slug: string, pergunta: string): Promise<string>;
+  guardarArquivo(p: { slug: string; tipo?: string; nome: string; conteudo: ArrayBuffer | Uint8Array | string; contentType?: string; origem: string }): Promise<{ key: string }>;
+}
+/** O que o PrescriberAgent manda ao DoctorAgent (dr-doctor) para o ok antes de emitir. */
+export interface ConferenciaPrescricao {
+  medico_id: string; chave: string; origem: string; pedido: string;
+  paciente: { nome: string; slug: string | null };
+  documentos: Array<{ tipo: string; itens: string[]; texto: string | null; exames: string[] | null }>;
+}
+export interface DoctorRpc extends Rpc.WorkerEntrypointBranded {
+  conferirPrescricao(c: ConferenciaPrescricao): Promise<{ ok: boolean; motivo?: string; id?: string }>;
+}
+type RespostaTnt = { status: "ok"; texto: string } | { status: "negado" | "nao_encontrado" | "erro"; erro: string };
 
 /** RPC do cadastro de pacientes do consultório (dr-clientes, entrypoint ClientesRPC). */
 export interface ClienteDr {
@@ -18,6 +42,11 @@ export interface Env {
   AI: Ai;
   MEDICO: DurableObjectNamespace<MedicoAgent>;
   PACIENTE: DurableObjectNamespace<PacienteAgent>;
+  PRESCRIBER: DurableObjectNamespace<PrescriberAgent>;
+  WSK?: Service<WskRpc>;
+  DR_DOCTOR?: Service<DoctorRpc>;
+  TNT?: Service & { usarAgente(quem: string, agente: string, texto: string): Promise<RespostaTnt> };
+  MODELO_PRESCRITOR: string;
   EMISSAO: Workflow;
   OAUTH_KV: KVNamespace;
   LOADER: WorkerLoader;

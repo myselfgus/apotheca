@@ -16,6 +16,7 @@
     "PSC_CLIENT_ID": "",
     "MANTENEDORA_CNPJ": "54252646000195",
     "MODELO_INTERPRETACAO": "@cf/zai-org/glm-5.3",
+    "MODELO_PRESCRITOR": "@cf/zai-org/glm-5.3",
     "RNDS_ATIVO": "false",
     "EMAIL_REMETENTE": "documentos@drgustavomendes.com"
   },
@@ -28,14 +29,23 @@
   "durable_objects": {
     "bindings": [
       { "name": "MEDICO", "class_name": "MedicoAgent" },
-      { "name": "PACIENTE", "class_name": "PacienteAgent" }
+      { "name": "PACIENTE", "class_name": "PacienteAgent" },
+      { "name": "PRESCRIBER", "class_name": "PrescriberAgent" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MedicoAgent", "PacienteAgent"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MedicoAgent", "PacienteAgent"] }, { "tag": "v2", "new_sqlite_classes": ["PrescriberAgent"] }],
   "workflows": [{ "name": "apotheca-emissao", "binding": "EMISSAO", "class_name": "EmissaoWorkflow" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "da9f7237d2dc452385bd4fc9a8942c38" }],
   "worker_loaders": [{ "binding": "LOADER" }],
-  "services": [{ "binding": "DR_CLIENTES", "service": "dr-clientes", "entrypoint": "ClientesRPC" }],
+  "services": [
+    { "binding": "DR_CLIENTES", "service": "dr-clientes", "entrypoint": "ClientesRPC" },
+    // PatientAgent (wsk): dados do paciente para a receita e a pasta arquivos/ dele.
+    { "binding": "WSK", "service": "wsk", "entrypoint": "WskRPC" },
+    // DoctorAgent (dr-doctor): confere e dá o ok antes de cada emissão.
+    { "binding": "DR_DOCTOR", "service": "dr-doctor", "entrypoint": "DoctorRPC" },
+    // Agente de pesquisa na internet do PrescriberAgent (fábrica TNT).
+    { "binding": "TNT", "service": "tnt", "entrypoint": "TntRpc", "props": { "quem": "apotheca" } }
+  ],
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["documentos@drgustavomendes.com"] }],
   "secrets_store_secrets": [
     { "binding": "CHAVE_CIFRA", "store_id": "ceac8411b530490b9b473ad7de81f45b", "secret_name": "apotheca-chave-cifra" }

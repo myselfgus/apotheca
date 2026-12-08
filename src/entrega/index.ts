@@ -188,3 +188,23 @@ export async function enviarRepm(env: Env, _documento_id: string) {
   if (env.RNDS_ATIVO !== "true" || !env.RNDS_BASE) return { enviado: false, motivo: "rnds_inativa" };
   return { enviado: false, motivo: "rnds_sem_credencial" };
 }
+
+/** Pasta do paciente (wsk): arquivos/<tipo>/ recebe o PDF assinado, gravado pelo PatientAgent. */
+const PASTA_TIPO: Partial<Record<keyof typeof NOME_TIPO, string>> = {
+  ATESTADO_AFASTAMENTO: "atestados", ATESTADO_ACOMPANHAMENTO: "atestados", ATESTADO_SAUDE: "atestados", DECLARACAO_COMPARECIMENTO: "atestados",
+  ENCAMINHAMENTO: "atestados", RELATORIO_CIRCUNSTANCIADO: "atestados", RELATORIO_ESPECIALIZADO: "atestados", LAUDO: "atestados", PARECER: "atestados",
+  SOLICITACAO_EXAMES: "exames",
+};
+export async function guardarNaPasta(env: Env, documento_id: string): Promise<string | null> {
+  if (!env.WSK) return null;
+  const d = await env.DB.prepare("SELECT paciente_id, medico_id, pdf_key, codigo, tipo FROM documentos WHERE id = ?").bind(documento_id)
+    .first<{ paciente_id: string; medico_id: string; pdf_key: string | null; codigo: string; tipo: keyof typeof NOME_TIPO }>();
+  if (!d?.pdf_key || env.DR_CLIENTES_MEDICO !== d.medico_id) return null;
+  const pac = await porId(env.DB, d.paciente_id);
+  if (!pac?.externo_id) return null;
+  const obj = await env.DOCS.get(d.pdf_key);
+  if (!obj) return null;
+  const nome = `${NOME_TIPO[d.tipo].toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-")}-${d.codigo}.pdf`;
+  const r = await env.WSK.guardarArquivo({ slug: pac.externo_id, tipo: PASTA_TIPO[d.tipo] ?? "receitas", nome, conteudo: await obj.arrayBuffer(), contentType: "application/pdf", origem: "apotheca" });
+  return r.key;
+}

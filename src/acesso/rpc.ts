@@ -7,6 +7,10 @@ import type { Prescritor } from "../dominio/tipos";
 
 /** RPC para os Workers do médico (service binding com entrypoint ApothecaRpc). */
 export class ApothecaRpc extends WorkerEntrypoint<Env> {
+  /** A chamada única: pedido em texto livre → receita emitida (ou o que falta). */
+  prescrever(medico_id: string, e: { texto: string; chave?: string; paciente?: { slug?: string; cpf?: string; nome?: string }; origem?: "doctor" | "paciente" | "rpc"; simular?: boolean; modelo?: string }) {
+    return operacoes(this.env, medico_id).prescrever({ ...e, origem: e.origem ?? "rpc" });
+  }
   pedido(medico_id: string, e: { texto: string; chave: string; paciente?: EntradaPedido["paciente"] }) { return operacoes(this.env, medico_id).pedido({ ...e, origem: "rpc" }); }
   previa(medico_id: string, texto: string, paciente_cpf?: string) { return operacoes(this.env, medico_id).previa({ texto, paciente_cpf }); }
   documento(medico_id: string, id: string) { return operacoes(this.env, medico_id).documento({ id }); }

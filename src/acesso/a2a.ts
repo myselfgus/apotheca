@@ -16,8 +16,7 @@ export function cartaoAgente(env: Env) {
     defaultInputModes: ["text/plain", "application/json"],
     defaultOutputModes: ["application/json"],
     skills: [
-      { id: "pedido", name: "Emitir documentos", description: "Recebe o pedido do médico em texto livre e emite todos os documentos.", tags: ["receita", "atestado", "exames", "laudo"], examples: ["Receita de sertralina 50 mg, 1 cp pela manhã, 60 dias, para Maria Souza CPF 123..."] },
-      { id: "documento", name: "Consultar documento", description: "Estado e link de verificação de um documento.", tags: ["consulta"] },
+      { id: "prescrever", name: "Prescrever", description: "Recebe o pedido do médico em texto livre e devolve os documentos emitidos e assinados.", tags: ["receita", "atestado", "exames", "laudo"], examples: ["Receita de sertralina 50 mg, 1 cp pela manhã, 60 dias, para Maria Souza"] },
     ],
   };
 }
@@ -36,14 +35,14 @@ export async function a2a(request: Request, env: Env, medico_id: string): Promis
       const msg = req.params?.message;
       if (!msg?.parts?.length) return erro(-32602, "mensagem sem partes");
       const dados = msg.parts.find((p: Parte) => p.data)?.data as { paciente?: any; chave?: string } | undefined;
-      const r = await op.pedido({ texto: textoDe(msg.parts), chave: dados?.chave ?? msg.messageId, paciente: dados?.paciente, origem: "a2a" });
-      const pronto = r.documentos.length > 0 && r.documentos.every((d) => d.estado === "entregue" || d.estado === "assinado");
-      const recusado = ("recusas" in r && r.recusas?.length) || r.documentos.some((d) => d.recusas.length);
+      const r = await op.prescrever({ texto: msg.parts.map((p: Parte) => p.text ?? "").filter(Boolean).join("\n") || textoDe(msg.parts), chave: dados?.chave ?? msg.messageId, paciente: dados?.paciente, origem: "a2a" });
+      const id = r.pedido_id ?? msg.messageId;
+      const state = r.estado === "emitido" ? "TASK_STATE_COMPLETED" : r.estado === "em_andamento" ? "TASK_STATE_WORKING" : "TASK_STATE_INPUT_REQUIRED";
       return responder({
         task: {
-          id: r.pedido_id, contextId: msg.contextId ?? r.pedido_id,
-          status: { state: pronto ? "TASK_STATE_COMPLETED" : recusado ? "TASK_STATE_INPUT_REQUIRED" : "TASK_STATE_WORKING", timestamp: new Date().toISOString() },
-          artifacts: [{ artifactId: r.pedido_id, name: "documentos", parts: [{ data: r, mediaType: "application/json" }] }],
+          id, contextId: msg.contextId ?? id,
+          status: { state, message: { role: "ROLE_AGENT", messageId: `${id}-status`, parts: [{ text: r.mensagem || r.estado }] }, timestamp: new Date().toISOString() },
+          artifacts: [{ artifactId: id, name: "documentos", parts: [{ data: r, mediaType: "application/json" }] }],
         },
       });
     }

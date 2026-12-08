@@ -4,10 +4,12 @@ import { icone } from "./acesso/icones";
 import { mcpHandler } from "./acesso/mcp";
 import { a2a, cartaoAgente } from "./acesso/a2a";
 import { autorizar, certificado, retornoAssinatura, retornoSncr } from "./acesso/paginas";
+import { operacoes } from "./acesso/operacoes";
 import { arquivoValidador, preflight, validacaoComCodigo, verificacao } from "./entrega";
 
 export { MedicoAgent } from "./agentes/medico";
 export { PacienteAgent } from "./agentes/paciente";
+export { PrescriberAgent } from "./agentes/prescriber";
 export { EmissaoWorkflow } from "./workflows/emissao";
 export { ApothecaRpc } from "./acesso/rpc";
 
@@ -27,6 +29,13 @@ const site = {
     const url = new URL(request.url);
     const p = url.pathname;
     if (p === "/saude") return Response.json({ ok: true });
+    // Teste interno do PrescriberAgent (chave em segredo do Worker; sem a chave, não existe).
+    if (p === "/interno/prescrever" && request.method === "POST") {
+      const chave = (env as unknown as { TESTE_CHAVE?: string }).TESTE_CHAVE;
+      if (!chave || request.headers.get("x-teste") !== chave) return new Response("não encontrado", { status: 404 });
+      const b = (await request.json()) as { medico_id: string; texto: string; chave?: string; paciente?: { slug?: string; cpf?: string; nome?: string }; simular?: boolean; modelo?: string };
+      return Response.json(await operacoes(env, b.medico_id).prescrever({ ...b, origem: "rpc" }));
+    }
     if (p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json") return Response.json(cartaoAgente(env), { headers: { "access-control-allow-origin": "*" } });
     if (p === "/authorize") return autorizar(request, env);
     if (p === "/autorizar") return retornoAssinatura(env, url);

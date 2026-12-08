@@ -30,7 +30,7 @@ const SNCR_TIPOS = new Set<TipoDocumento>(CONTROLADOS);
 
 export interface EntradaPedido {
   texto: string; origem: "voz" | "chat" | "mcp" | "a2a" | "rpc"; chave: string;
-  paciente?: { cpf?: string; nome?: string; cns?: string; nascimento?: string; sexo?: string; email?: string; telefone?: string; endereco?: any };
+  paciente?: { cpf?: string; nome?: string; cns?: string; nascimento?: string; sexo?: string; email?: string; telefone?: string; endereco?: any; externo_id?: string };
   estruturado?: PedidoEstruturado;
 }
 
@@ -64,14 +64,15 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
       if (achados.length === 1) linha = achados[0];
     }
     const termo = pedPac.cpf || pedPac.nome;
-    const doConsultorio = termo ? await buscarNoConsultorio(this.env, termo, this.medicoId).catch(() => null) : null;
+    // Dados que já vieram do PatientAgent (externo_id = slug) não precisam de nova busca no cadastro do consultório.
+    const doConsultorio = termo && !pedPac.externo_id ? await buscarNoConsultorio(this.env, termo, this.medicoId).catch(() => null) : null;
     if (doConsultorio || pedPac.nome || linha) {
       linha = await gravar(this.env.DB, this.medicoId, {
         ...(doConsultorio ?? {}), ...(linha ? {} : {}), nome: doConsultorio?.nome ?? linha?.nome ?? pedPac.nome!,
         cpf: pedPac.cpf ?? doConsultorio?.cpf ?? linha?.cpf ?? undefined,
         cns: pedPac.cns, nascimento: pedPac.nascimento ?? doConsultorio?.nascimento, sexo: pedPac.sexo ?? doConsultorio?.sexo,
         email: pedPac.email ?? doConsultorio?.email, telefone: pedPac.telefone ?? doConsultorio?.telefone, endereco: pedPac.endereco ?? doConsultorio?.endereco,
-        externo_id: doConsultorio?.externo_id,
+        externo_id: pedPac.externo_id ?? doConsultorio?.externo_id,
       });
     }
     if (!linha) {
