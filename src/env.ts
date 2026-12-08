@@ -1,4 +1,3 @@
-import type { MedicoAgent } from "./agentes/medico";
 import type { PrescriberAgent } from "./agentes/prescriber";
 
 /** Dados do paciente para a receita, entregues pelo PatientAgent (wsk), que pergunta ao cadastro do consultório. */
@@ -39,7 +38,6 @@ export interface Env {
   CT: D1Database;
   DOCS: R2Bucket;
   AI: Ai;
-  MEDICO: DurableObjectNamespace<MedicoAgent>;
   PRESCRIBER: DurableObjectNamespace<PrescriberAgent>;
   /** Agent Memory (namespace apotheca): perfis do médico e de cada paciente. */
   MEMORIA?: AgentMemoryNamespace;

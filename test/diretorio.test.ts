@@ -18,18 +18,6 @@ describe("diretório do médico", () => {
     expect(est.esperando).toEqual({ numeracao: 0, assinatura: 0 });
   });
 
-  it("importa o estado antigo cifrado e mantém a cifra", async () => {
-    const { cifrar } = await import("../src/cripto/cifra");
-    const cifrado = await cifrar(SEGREDO, JSON.stringify({ pkcs8: "x", cadeia: [] }));
-    const titular = { tipo: "e-CPF", cpf: "52998224725", cnpj: null, nome: "DRA TESTE", emissor: "AC Teste", valido_ate: "2099-01-01T00:00:00.000Z" };
-    const est = await diretorio(e(), "CRM-SP-123456").importar({ a1: { cifrado, titular: titular as any }, esperando: { sncr: ["doc_a"], assinatura: ["doc_b", "doc_c"] } });
-    expect(est.assinatura.certificado_a1?.nome).toBe("DRA TESTE");
-    expect(est.assinatura.sessao_ativa).toBe(true);
-    expect(est.esperando).toEqual({ numeracao: 1, assinatura: 2 });
-    const l = await (env as any).DB.prepare("SELECT a1_cifrado FROM diretorio WHERE medico_id = ?").bind("CRM-SP-123456").first();
-    expect(JSON.parse(await decifrar(SEGREDO, l.a1_cifrado)).pkcs8).toBe("x");
-  });
-
   it("entrada no SNCR é de uso único", async () => {
     const d = diretorio(e(), "CRM-SP-123456");
     const url = new URL(await d.entrarSncr());

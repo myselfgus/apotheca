@@ -354,17 +354,6 @@ export class Diretorio {
     };
   }
 
-  /** Importa o estado guardado no antigo MedicoAgent (mesma chave de cifra), uma vez, na troca para o diretório. */
-  async importar(antigo: { a1?: { cifrado: string; titular: TitularA1 }; psc?: { cifrado: string; expira_em: number }; sncr?: { cifrado: string; expira_em: number; renovacao?: string }; esperando?: { sncr: string[]; assinatura: string[] } }) {
-    await this.gravar({
-      a1_cifrado: antigo.a1?.cifrado ?? null, a1_titular_json: antigo.a1 ? JSON.stringify(antigo.a1.titular) : null,
-      psc_cifrado: antigo.psc?.cifrado ?? null, psc_expira_em: antigo.psc?.expira_em ?? null,
-      sncr_cifrado: antigo.sncr?.cifrado ?? null, sncr_expira_em: antigo.sncr?.expira_em ?? null, sncr_renovacao: antigo.sncr?.renovacao ?? null,
-    });
-    for (const id of antigo.esperando?.sncr ?? []) await this.esperar(id, "sncr");
-    for (const id of antigo.esperando?.assinatura ?? []) await this.esperar(id, "assinatura");
-    return this.estado();
-  }
 }
 
 export const novoPedidoChave = () => novoId("chv");

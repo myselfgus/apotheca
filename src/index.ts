@@ -2,7 +2,6 @@ import { diretorio } from "./diretorio";
 import type { Registro } from "./dominio/tipos";
 import { chaveModelo, renderizarModeloAnvisa } from "./render/modelo-anvisa";
 import { getAgentByName } from "agents";
-import type { MedicoAgent } from "./agentes/medico";
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "./env";
 import { icone } from "./acesso/icones";
@@ -13,7 +12,6 @@ import { entrarSncr, paginaSncr, retornoSncr } from "./acesso/sncr";
 import { operacoes } from "./acesso/operacoes";
 import { arquivoValidador, preflight, validacaoComCodigo, verificacao } from "./entrega";
 
-export { MedicoAgent } from "./agentes/medico";
 export { PrescriberAgent } from "./agentes/prescriber";
 export { EmissaoWorkflow } from "./workflows/emissao";
 export { ApothecaRpc } from "./acesso/rpc";
@@ -40,10 +38,20 @@ const site = {
       if (!chave || request.headers.get("x-teste") !== chave) return new Response("não encontrado", { status: 404 });
       const b = (await request.json()) as { medico_id: string; texto: string; chave?: string; paciente?: { slug?: string; cpf?: string; nome?: string }; simular?: boolean; modelo?: string };
       if ((b as { sondar?: string[] }).sondar) return Response.json(await diretorio(env, b.medico_id).sondarSncr((b as unknown as { sondar: string[] }).sondar));
-      // Troca para o diretório: copia o estado do antigo MedicoAgent (mesma chave de cifra) e mostra o resultado.
-      if ((b as { migrar_diretorio?: boolean }).migrar_diretorio) {
-        const antigo = await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, b.medico_id)).exportar();
-        return Response.json(await diretorio(env, b.medico_id).importar(antigo as any));
+      // Teste da assinatura pelo diretório do médico: assina um hash de teste (nenhum documento é criado).
+      if ((b as { teste_assinatura?: boolean }).teste_assinatura) {
+        const h = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`teste ${Date.now()}`)))));
+        const r = await diretorio(env, b.medico_id).assinar(`teste-${Date.now()}`, h);
+        return Response.json("cms" in r ? { assinou: true, cms_bytes: atob(r.cms).length } : { assinou: false, precisa: r.precisa });
+      }
+      // Teste da memória: grava, consulta e apaga um perfil de teste.
+      if ((b as { teste_memoria?: boolean }).teste_memoria) {
+        if (!env.MEMORIA) return Response.json({ memoria: false });
+        const p = await env.MEMORIA.getProfile("teste:apotheca");
+        await p.remember({ content: "Teste do Apotheca: o médico de teste prescreve agomelatina 25 mg à noite." });
+        const r = await p.recall("agomelatina", { responseLength: "short" });
+        await env.MEMORIA.deleteProfile("teste:apotheca");
+        return Response.json({ memoria: true, resposta: r.answer, encontrados: r.count });
       }
       // Prévia do PDF no modelo oficial da Anvisa a partir de um registro de teste (não grava, não numera, não assina).
       const previa = (b as unknown as { previa?: Registro }).previa;

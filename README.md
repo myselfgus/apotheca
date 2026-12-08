@@ -106,7 +106,7 @@ Se faltar algo que só o médico pode dar, a resposta diz exatamente o quê (cam
 
 ## Arquitetura
 
-O Apotheca é um Worker na Cloudflare, com agentes em Durable Objects, um Workflow durável para a emissão e os dados em D1, R2 e KV.
+O Apotheca é um Worker na Cloudflare. O PrescriberAgent coordena cada pedido; o agente do médico é o DoctorAgent (dr-doctor) e o do paciente é o PatientAgent (wsk). Dentro do Apotheca, cada médico tem o seu **diretório**: certificado, autorização de assinatura, acesso ao SNCR e documentos esperando. A emissão corre num Workflow durável e os dados ficam em D1, R2 e KV.
 
 ```mermaid
 flowchart LR
@@ -120,8 +120,7 @@ flowchart LR
     subgraph Apotheca["Worker apotheca"]
         OP["operações"]
         PR["PrescriberAgent<br/>(Think)"]
-        ME["MedicoAgent"]
-        PA["PacienteAgent"]
+        DIR["diretório do médico<br/>certificado · SNCR · pendências"]
         WF[["EmissaoWorkflow"]]
         VA["validador"]
         RE["render PDF"]
@@ -150,6 +149,7 @@ flowchart LR
         PSC["PSC ICP-Brasil<br/>(nuvem)"]
         MAIL["Cloudflare Email"]
         AI["Workers AI"]
+        MEM["Agent Memory"]
     end
 
     MCP --> OP
@@ -162,14 +162,15 @@ flowchart LR
     PR --> TNT
     PR --> CT
     PR --> AI
-    PR --> ME
-    ME --> WF
+    PR --> MEM
+    PR --> DIR
+    DIR --> WF
     WF --> VA
-    WF --> ME
-    ME --> SNCR
-    WEB --> ME
+    WF --> DIR
+    DIR --> SNCR
+    WEB --> DIR
     SNCR -. login .- GOV
-    ME --> PSC
+    DIR --> PSC
     WF --> RE
     WF --> AS
     WF --> EN
@@ -178,7 +179,7 @@ flowchart LR
     OP --> CLI
     WF --> DB
     WF --> R2
-    ME --> SS
+    DIR --> SS
     OP --> DB
     MCP --> KV
 ```
@@ -187,11 +188,13 @@ flowchart LR
 
 | Agente | Onde vive | O que faz |
 |---|---|---|
-| **PrescriberAgent** | Durable Object, uma instância por pedido | Recebe o pedido em texto livre e o transforma em documentos. Lê o cadastro do paciente, o catálogo, a terminologia clínica e as receitas anteriores; pesquisa na internet quando precisa; monta, confere e emite. Construído sobre o Think (Agents SDK) com o modelo DeepSeek V4.1 Flash no Workers AI. |
-| **MedicoAgent** | Durable Object, uma instância por médico | Guarda o que é do médico: certificado, autorização de assinatura, estoque de numeração SNCR, pendências. Pede números à Anvisa, assina e avisa quando falta algo. |
-| **PacienteAgent** | Durable Object, uma instância por médico e paciente | Histórico de pedidos do paciente com aquele médico. |
-| **DoctorAgent** | Worker `dr-doctor` | Confere a prescrição e dá o ok antes de cada emissão; registra a conferência na memória do médico. |
-| **PatientAgent** | Worker `wsk` | Dono da pasta do paciente; fornece os dados para a receita e recebe o PDF assinado em `arquivos/`. |
+| **PrescriberAgent** | Durable Object, uma instância por pedido | Recebe o pedido em texto livre e o transforma em documentos. Lê o cadastro do paciente, o catálogo, a terminologia clínica, as receitas anteriores e a memória do médico e do paciente; pesquisa na internet quando precisa; monta, confere e emite. Construído sobre o Think (Agents SDK) com o modelo DeepSeek V4.1 Flash no Workers AI. |
+| **DoctorAgent** | Worker `dr-doctor` | O agente do médico. Confere a prescrição e dá o ok antes de cada emissão; registra a conferência na memória dele. A sala de operação dele no Apotheca é o diretório do médico. |
+| **PatientAgent** | Worker `wsk` | O agente do paciente. Dono da pasta dele; fornece os dados para a receita e recebe o PDF assinado em `arquivos/`. |
+
+**Diretório do médico.** Não é um agente: é a parte do Apotheca que guarda o que cada médico precisa para emitir (certificado A1 e autorização de assinatura em nuvem, cifrados; acesso ao SNCR; entradas no gov.br em andamento; documentos esperando numeração ou assinatura). Pede números à Anvisa, assina o PDF e avisa o médico quando falta algo. Fica nas tabelas `diretorio*` do D1.
+
+**Memória.** O PrescriberAgent usa o Agent Memory da Cloudflare (namespace `apotheca`) com dois perfis: o do médico (como ele costuma prescrever) e o de cada paciente (o que foi pedido e emitido). A cada pedido concluído, o pedido e o resultado entram nos dois perfis, sem CPF. A memória ajuda a completar o pedido, mas não substitui o que o médico escreveu, e dose nunca vem só da memória.
 
 Quem decide se um documento está conforme é o código do validador, não um modelo de IA. O modelo interpreta o pedido e escolhe entre apresentações parecidas; a regra é sempre determinística. Quando sobram opções realmente diferentes no catálogo, a escolha passa pelo Clef (modelo de decisão da Cloudflare), com resposta de formato fixo.
 
@@ -301,7 +304,7 @@ Todo documento sai com **assinatura qualificada ICP-Brasil** do médico, no padr
 
 | Forma | Como funciona |
 |---|---|
-| Certificado A1 | O médico envia o arquivo `.pfx` ou `.p12` e a senha em `/certificado`. A senha serve só para abrir o arquivo naquele momento e não é guardada. A chave privada fica cifrada (AES-GCM) no estado do MedicoAgent. |
+| Certificado A1 | O médico envia o arquivo `.pfx` ou `.p12` e a senha em `/certificado`. A senha serve só para abrir o arquivo naquele momento e não é guardada. A chave privada fica cifrada (AES-GCM) no diretório do médico. |
 | Certificado em nuvem (PSC) | OAuth 2 com PKCE (S256) no prestador de serviço de confiança (IN ITI 07/2019). O médico autoriza uma sessão de assinatura no app do certificado; o Apotheca envia só o hash do PDF. |
 
 O PDF leva os metadados do ITI para documento de saúde: tipo do documento (`2.16.76.1.12.1.1` prescrição, `.2` atestado, `.3` solicitação de exame, `.11` relatório), CRM e UF do médico, CPF do paciente e CNES quando houver. O registro estruturado do documento vai anexado ao PDF (`registro.json`).
@@ -438,7 +441,9 @@ erDiagram
 |---|---|
 | D1 `clinical-terminology` | Catálogo: apresentações, ingredientes, lista da Portaria 344, ATC, CID-10. Só leitura. |
 | R2 `apotheca-docs` | `docs/<médico>/<documento>.pdf` (PDF assinado), `pre/` (PDF aguardando assinatura, apagado depois), `modelos/anvisa/` (modelos oficiais). |
-| Durable Objects | Estado dos agentes: certificado e autorizações cifrados, estoque e pendências do médico, histórico do pedido. |
+| D1 `diretorio`, `diretorio_fluxos`, `diretorio_esperando` | Diretório de cada médico: certificado e autorizações cifrados, entradas em andamento, documentos esperando. |
+| Durable Objects | Estado do PrescriberAgent de cada pedido (conversa, ok do DoctorAgent, resposta). |
+| Agent Memory `apotheca` | Perfis do médico e de cada paciente. |
 | KV | Sessões OAuth do MCP e do A2A, avisos e situação do SNCR. |
 | Secrets Store | Chave de cifra dos dados sensíveis guardados pelos agentes. |
 
@@ -450,6 +455,7 @@ erDiagram
 - O modelo de IA não decide conformidade nem assina: regras são código, assinatura exige o certificado do médico.
 - Nada é emitido sem o pedido do médico e o ok do DoctorAgent.
 - Registro de eventos só de acréscimo, encadeado por hash.
+- Tracing com spans nomeados por passo e ferramenta; os atributos levam só identificadores, nunca nome ou CPF.
 - Página pública mostra o documento só com código **e** código de acesso.
 - Rotas internas de teste só existem com a chave do Worker e nunca emitem nada.
 
@@ -486,7 +492,9 @@ Os documentos controlados não levam marca, logotipo nem marca-d'água, como a A
 | Camada | Uso |
 |---|---|
 | Cloudflare Workers | aplicação, em `apotheca.voither.com` e `apotheca.drgustavo.med.br` |
-| Agents SDK e Think | MedicoAgent, PacienteAgent, PrescriberAgent |
+| Agents SDK e Think | PrescriberAgent |
+| Agent Memory | memória do médico e de cada paciente |
+| Workers Observability | logs e tracing, com spans por passo da emissão e por ferramenta do PrescriberAgent |
 | Workflows | emissão durável com esperas por evento |
 | Workers AI | DeepSeek V4.1 Flash (PrescriberAgent), Clef (decisões de resposta fixa) |
 | D1, R2, KV, Secrets Store | dados, PDFs, sessões, chaves |
@@ -503,7 +511,8 @@ Os documentos controlados não levam marca, logotipo nem marca-d'água, como a A
 src/
   index.ts            rotas, OAuth, exportações do Worker
   acesso/             MCP, MCP App, A2A, RPC, páginas, SNCR
-  agentes/            PrescriberAgent, MedicoAgent, PacienteAgent, montagem dos documentos
+  agentes/            PrescriberAgent, memória, montagem dos documentos
+  diretorio/          diretório de cada médico: certificado, SNCR, assinatura, pendências
   workflows/          EmissaoWorkflow
   validador/          regras normativas por tipo de documento
   catalogo/           apresentações, lista 344, CID, decisão com o Clef

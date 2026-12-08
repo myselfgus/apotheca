@@ -33,11 +33,10 @@
   "r2_buckets": [{ "binding": "DOCS", "bucket_name": "apotheca-docs" }],
   "durable_objects": {
     "bindings": [
-      { "name": "MEDICO", "class_name": "MedicoAgent" },
       { "name": "PRESCRIBER", "class_name": "PrescriberAgent" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MedicoAgent", "PacienteAgent"] }, { "tag": "v2", "new_sqlite_classes": ["PrescriberAgent"] }, { "tag": "v3", "deleted_classes": ["PacienteAgent"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MedicoAgent", "PacienteAgent"] }, { "tag": "v2", "new_sqlite_classes": ["PrescriberAgent"] }, { "tag": "v3", "deleted_classes": ["PacienteAgent"] }, { "tag": "v4", "deleted_classes": ["MedicoAgent"] }],
   "workflows": [{ "name": "apotheca-emissao", "binding": "EMISSAO", "class_name": "EmissaoWorkflow" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "da9f7237d2dc452385bd4fc9a8942c38" }],
   "worker_loaders": [{ "binding": "LOADER" }],
