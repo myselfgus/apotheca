@@ -108,7 +108,31 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     ok("SNCR recusa sessão inválida com 401", t.status === 401, t.status);
   }
   const ses = await codigo(tok, fc, `async () => await codemode.sessao()`);
-  ok("sessão de assinatura informa provedor não configurado", ses && ses.provedor_configurado === false && ses.esperando >= 1, ses);
+  if (!ses?.provedor_configurado) {
+    ok("sessão de assinatura informa provedor não configurado", ses && ses.provedor_configurado === false && ses.esperando >= 1, ses);
+  } else {
+    // Provedor (simulado) configurado: autoriza, espera a assinatura e confere o PDF entregue.
+    ok("sessão de assinatura devolve link de autorização PKCE", /code_challenge_method=S256/.test(ses.autorizar ?? "") && ses.esperando >= 1, ses.autorizar?.slice(0, 160));
+    const au = await fetch(ses.autorizar);
+    ok("retorno da autorização conclui a sessão", au.status === 200 && /Assinatura autorizada/.test(await au.text()), au.status);
+    await espera(30000);
+    for (const d of (r2?.documentos ?? [])) {
+      const e = await codigo(tok, fc, `async () => { const d = await codemode.documento({ id: "${d.id}" }); return { tipo: d.tipo, estado: d.estado, eventos: d.eventos.map(e => e.tipo), cadeia: d.cadeia_integra, hash: d.registro.assinatura?.hash_sha256 }; }`);
+      ok(`${d.tipo} assinado e entregue`, e?.estado === "entregue" && e?.hash && e?.cadeia === true, e);
+      const nada = await fetch(`${BASE}/d/${d.codigo}?cpf=99999`);
+      ok(`${d.tipo}: CPF errado não abre o PDF`, !/pdf/.test(nada.headers.get("content-type") ?? ""), nada.headers.get("content-type"));
+      const pdf = await fetch(`${BASE}/d/${d.codigo}?cpf=11144`);
+      const bytes = Buffer.from(await pdf.arrayBuffer());
+      const txt = bytes.toString("latin1");
+      const br = /\/ByteRange \[(\d+) (\d+) (\d+) (\d+)\]/.exec(txt);
+      const conteudo = br ? txt.slice(+br[2] + 1, +br[3] - 1) : "";
+      const hash = crypto.createHash("sha256").update(bytes).digest("hex");
+      ok(`${d.tipo}: PDF entregue com assinatura embutida e registro anexo`, /pdf/.test(pdf.headers.get("content-type") ?? "") && br && +br[3] + +br[4] === bytes.length && /^30/.test(conteudo) && !/^0+$/.test(conteudo) && txt.includes("registro.json") && txt.includes("2.16.76.1.4.2.2.1"), { tamanho: bytes.length, byteRange: br?.slice(1) });
+      ok(`${d.tipo}: hash do PDF confere com o registro`, hash === e?.hash, { hash, registro: e?.hash });
+    }
+    const pv = await (await fetch(`${BASE}/d/${r2?.documentos?.[0]?.codigo}`)).text();
+    ok("verificação pública mostra documento válido sem expor o nome do paciente", /Válido/.test(pv) && !/Maria Verificação/.test(pv));
+  }
 
   const cod = r2?.documentos?.[0]?.codigo;
   const pv = await fetch(`${BASE}/d/${cod}`);

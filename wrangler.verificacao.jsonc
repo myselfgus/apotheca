@@ -11,8 +11,8 @@
   "vars": {
     "BASE_URL": "https://apotheca-verificacao.voither.workers.dev",
     "SNCR_BASE": "https://sncr-api.hmg.apps.anvisa.gov.br/api/v1",
-    "PSC_BASE": "",
-    "PSC_CLIENT_ID": "",
+    "PSC_BASE": "https://apotheca-psc-simulado.voither.workers.dev",
+    "PSC_CLIENT_ID": "verificacao",
     "MANTENEDORA_CNPJ": "",
     "MODELO_INTERPRETACAO": "@cf/zai-org/glm-5.3",
     "RNDS_ATIVO": "false",
