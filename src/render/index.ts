@@ -139,13 +139,18 @@ function fio(p: PDFPage, y: number) {
 
 function cabecalho(e: Escritor, r: Registro) {
   const p = r.prescritor, f = e.f, dir = A4[0] - M;
-  const tam = 24, esp = -0.065;
+  const tam = 20, esp = -0.065;
   const trat = p.tratamento ? `${p.tratamento} ` : "";
   const wTrat = trat ? e.larguraEspacada(trat, f.nomeFino, tam, esp) : 0;
   const wNome = e.larguraEspacada(p.nome, f.nome, tam, esp);
   const yNome = e.y - tam;
   if (trat) e.escrever(trat, dir - wNome - wTrat, yNome, f.nomeFino, tam, APAGADA, esp);
   e.escrever(p.nome, dir - wNome, yNome, f.nome, tam, TINTA, esp);
+  // Marca do Apotheca no canto superior esquerdo, na mesma linha do nome.
+  const tamA = 22, escT = 1.32;
+  const xTexto = M + 11.4 * escT + 7;
+  for (const d of TACA) e.pagina.drawSvgPath(d, { x: M - 6.3 * escT, y: yNome - 3 + 18.3 * escT + 2.4 * escT, scale: escT, borderColor: TOPAZIO, borderWidth: 1.05, borderLineCap: LineCapStyle.Round });
+  e.escrever("Apotheca", xTexto, yNome, f.nome, tamA, TINTA, esp);
   const yFio = yNome - 12;
   fio(e.pagina, yFio);
   const prof = [PROFISSAO[p.conselho] ?? "", p.especialidade ?? ""].filter(Boolean).join(" · ");
