@@ -12,7 +12,7 @@ import { entrarSncr, paginaSncr, retornoSncr } from "./acesso/sncr";
 import { operacoes } from "./acesso/operacoes";
 import { arquivoValidador, preflight, validacaoComCodigo, verificacao } from "./entrega";
 
-export { PrescriberAgent } from "./agentes/prescriber";
+export { PrescriberAgent, PrescriberPaciente } from "./agentes/prescriber";
 export { EmissaoWorkflow } from "./workflows/emissao";
 export { ApothecaRpc } from "./acesso/rpc";
 

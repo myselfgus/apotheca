@@ -76,7 +76,7 @@ sequenceDiagram
     autonumber
     actor M as Médico
     participant C as Canal (conversa, MCP, A2A, DoctorAgent)
-    participant P as PrescriberAgent
+    participant P as PrescriberAgent e PrescriberPaciente
     participant D as DoctorAgent
     participant W as Workflow de emissão
     participant S as SNCR (Anvisa)
@@ -119,7 +119,8 @@ flowchart LR
 
     subgraph Apotheca["Worker apotheca"]
         OP["operações"]
-        PR["PrescriberAgent<br/>(Think)"]
+        PR["PrescriberAgent<br/>coordenador"]
+        PP["PrescriberPaciente<br/>um por paciente (Think)"]
         DIR["diretório do médico<br/>certificado · SNCR · pendências"]
         WF[["EmissaoWorkflow"]]
         VA["validador"]
@@ -156,14 +157,15 @@ flowchart LR
     A2A --> OP
     RPC --> OP
     OP --> PR
-    PR --> VA
-    PR --> DOC
-    PR --> WSK
-    PR --> TNT
-    PR --> CT
-    PR --> AI
-    PR --> MEM
-    PR --> DIR
+    PR --> PP
+    PP --> VA
+    PP --> DOC
+    PP --> WSK
+    PP --> TNT
+    PP --> CT
+    PP --> AI
+    PP --> MEM
+    PP --> DIR
     DIR --> WF
     WF --> VA
     WF --> DIR
@@ -188,7 +190,8 @@ flowchart LR
 
 | Agente | Onde vive | O que faz |
 |---|---|---|
-| **PrescriberAgent** | Durable Object, uma instância por pedido | Recebe o pedido em texto livre e o transforma em documentos. Lê o cadastro do paciente, o catálogo, a terminologia clínica, as receitas anteriores e a memória do médico e do paciente; pesquisa na internet quando precisa; monta, confere e emite. Construído sobre o Think (Agents SDK) com o modelo DeepSeek V4.1 Flash no Workers AI. |
+| **PrescriberAgent** | Durable Object, um por médico | O coordenador do Apotheca. Recebe cada pedido, identifica o paciente e passa o pedido ao PrescriberPaciente dele. |
+| **PrescriberPaciente** | Subagente do PrescriberAgent, um por paciente de cada médico | Recebe o pedido em texto livre e o transforma em documentos. A conversa continua de um pedido para o outro do mesmo paciente ("muda para 50 mg" se refere ao anterior), e os pedidos do mesmo paciente correm um de cada vez. Lê o cadastro do paciente, o catálogo, a terminologia clínica, as receitas anteriores e a memória do médico e do paciente; pesquisa na internet quando precisa; monta, confere e emite. Construído sobre o Think (Agents SDK) com o modelo DeepSeek V4.1 Flash no Workers AI. |
 | **DoctorAgent** | Worker `dr-doctor` | O agente do médico. Confere a prescrição e dá o ok antes de cada emissão; registra a conferência na memória dele. A sala de operação dele no Apotheca é o diretório do médico. |
 | **PatientAgent** | Worker `wsk` | O agente do paciente. Dono da pasta dele; fornece os dados para a receita e recebe o PDF assinado em `arquivos/`. |
 
@@ -442,7 +445,7 @@ erDiagram
 | D1 `clinical-terminology` | Catálogo: apresentações, ingredientes, lista da Portaria 344, ATC, CID-10. Só leitura. |
 | R2 `apotheca-docs` | `docs/<médico>/<documento>.pdf` (PDF assinado), `pre/` (PDF aguardando assinatura, apagado depois), `modelos/anvisa/` (modelos oficiais). |
 | D1 `diretorio`, `diretorio_fluxos`, `diretorio_esperando` | Diretório de cada médico: certificado e autorizações cifrados, entradas em andamento, documentos esperando. |
-| Durable Objects | Estado do PrescriberAgent de cada pedido (conversa, ok do DoctorAgent, resposta). |
+| Durable Objects | PrescriberAgent de cada médico e, dentro dele, o PrescriberPaciente de cada paciente (conversa, registro de cada pedido, ok do DoctorAgent, resposta). |
 | Agent Memory `apotheca` | Perfis do médico e de cada paciente. |
 | KV | Sessões OAuth do MCP e do A2A, avisos e situação do SNCR. |
 | Secrets Store | Chave de cifra dos dados sensíveis guardados pelos agentes. |
@@ -492,7 +495,7 @@ Os documentos controlados não levam marca, logotipo nem marca-d'água, como a A
 | Camada | Uso |
 |---|---|
 | Cloudflare Workers | aplicação, em `apotheca.voither.com` e `apotheca.drgustavo.med.br` |
-| Agents SDK e Think | PrescriberAgent |
+| Agents SDK e Think | PrescriberAgent (coordenador) e PrescriberPaciente (subagente por paciente) |
 | Agent Memory | memória do médico e de cada paciente |
 | Workers Observability | logs e tracing, com spans por passo da emissão e por ferramenta do PrescriberAgent |
 | Workflows | emissão durável com esperas por evento |
@@ -511,7 +514,7 @@ Os documentos controlados não levam marca, logotipo nem marca-d'água, como a A
 src/
   index.ts            rotas, OAuth, exportações do Worker
   acesso/             MCP, MCP App, A2A, RPC, páginas, SNCR
-  agentes/            PrescriberAgent, memória, montagem dos documentos
+  agentes/            PrescriberAgent, PrescriberPaciente, memória, montagem dos documentos
   diretorio/          diretório de cada médico: certificado, SNCR, assinatura, pendências
   workflows/          EmissaoWorkflow
   validador/          regras normativas por tipo de documento

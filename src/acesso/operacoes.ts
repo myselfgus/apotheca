@@ -28,7 +28,8 @@ export function operacoes(env: Env, medico_id: string) {
     async prescrever(a: { texto: string; chave?: string; paciente?: EntradaPrescricao["paciente"]; origem?: EntradaPrescricao["origem"]; simular?: boolean; modelo?: string }): Promise<RespostaPrescricao> {
       if (!a.texto?.trim()) throw new Error("pedido vazio");
       const chave = (a.chave?.trim() || `auto-${crypto.randomUUID()}`).slice(0, 120);
-      const p = await getAgentByName<Env, PrescriberAgent>(env.PRESCRIBER, `${medico_id}:${chave}`);
+      // Coordenador do médico; ele passa o pedido ao PrescriberPaciente do paciente.
+      const p = await getAgentByName<Env, PrescriberAgent>(env.PRESCRIBER, medico_id);
       return p.prescrever({ medico_id, texto: a.texto, chave, paciente: a.paciente, origem: a.origem ?? "rpc", simular: a.simular, modelo: a.modelo });
     },
     /** Recebe o pedido do médico em texto livre e emite todos os documentos. */
