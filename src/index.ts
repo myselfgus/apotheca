@@ -44,6 +44,12 @@ const site = {
         const r = await diretorio(env, b.medico_id).assinar(`teste-${Date.now()}`, h);
         return Response.json("cms" in r ? { assinou: true, cms_bytes: atob(r.cms).length } : { assinou: false, precisa: r.precisa });
       }
+      // Consulta a memória de um perfil (diagnóstico): mostra o erro, se houver.
+      const perfilTeste = (b as { teste_memoria_perfil?: string }).teste_memoria_perfil;
+      if (perfilTeste && env.MEMORIA) {
+        try { const r = await (await env.MEMORIA.getProfile(perfilTeste)).recall("medicamentos prescritos", { responseLength: "short" }); return Response.json({ ok: true, resposta: r.answer, encontrados: r.count }); }
+        catch (err) { return Response.json({ ok: false, erro: String((err as Error)?.message ?? err).slice(0, 500), nome: (err as Error)?.name }); }
+      }
       // Teste da memória: grava, consulta e apaga um perfil de teste.
       if ((b as { teste_memoria?: boolean }).teste_memoria) {
         if (!env.MEMORIA) return Response.json({ memoria: false });

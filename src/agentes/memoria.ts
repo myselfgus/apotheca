@@ -29,9 +29,15 @@ async function sessao(chave: string) {
 
 export async function lembrar(env: Env, perfil: string, pergunta: string) {
   if (!env.MEMORIA) return { resposta: "", indisponivel: true };
-  const p = await env.MEMORIA.getProfile(perfil);
-  const r = await p.recall(pergunta.slice(0, 900), { thinkingLevel: "low", responseLength: "short" });
-  return { resposta: r.answer, encontrados: r.count };
+  try {
+    const p = await env.MEMORIA.getProfile(perfil);
+    const r = await p.recall(pergunta.slice(0, 900), { thinkingLevel: "low", responseLength: "short" });
+    return { resposta: r.answer, encontrados: r.count };
+  } catch (e) {
+    // Perfil ainda sem nada guardado, ou memória fora do ar: segue sem memória.
+    console.warn("memoria.recall", perfil, String((e as Error)?.message ?? e).slice(0, 300));
+    return { resposta: "", encontrados: 0 };
+  }
 }
 
 /** Guarda o pedido e o que saiu dele nos perfis do médico e do paciente (idempotente pela chave do pedido). */
