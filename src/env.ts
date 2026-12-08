@@ -59,6 +59,8 @@ export interface Env {
   /** Endereço .br para o retorno do login do SNCR (a Anvisa recusa outros domínios). */
   SNCR_RETORNO_BASE?: string;
   SNCR_BASE: string;
+  /** Keycloak da Anvisa (renovação do acesso ao SNCR). */
+  SNCR_TOKEN_URL: string;
   PSC_BASE: string;
   PSC_CLIENT_ID: string;
   PSC_CLIENT_SECRET?: string;

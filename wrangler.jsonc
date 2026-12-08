@@ -11,6 +11,7 @@
     "SNCR_RETORNO_BASE": "https://apotheca.drgustavo.med.br",
     // Produção do SNCR (o login vai ao gov.br de verdade). Treinamento: https://sncr-api.hmg.apps.anvisa.gov.br/api/v1
     "SNCR_BASE": "https://api-gateway.prd.apps.anvisa.gov.br/api-sncr/api/v1",
+    "SNCR_TOKEN_URL": "https://acesso.prd.apps.anvisa.gov.br/auth/realms/externo/protocol/openid-connect/token",
     "PSC_BASE": "https://cloud.certillion.com/css/restful/application",
     "PSC_NOME": "REMOTEID",
     "DR_CLIENTES_MEDICO": "CRM-SP-218133",

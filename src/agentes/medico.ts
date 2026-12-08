@@ -6,7 +6,7 @@ import { obterMedico, prescritor } from "../dados/medicos";
 import { buscarNoConsultorio, gravar, paraRegistro, porCpf, porNome } from "../dados/pacientes";
 import { CONTROLADOS, type Recusa, type TipoDocumento } from "../dominio/tipos";
 import { interpretarPedido, type PedidoEstruturado } from "../ia/interpretar";
-import { SessaoExpirada, pedirLote, trocarSessao, urlLogin } from "../sncr/cliente";
+import { SessaoExpirada, pedirLote, renovar, trocarSessao, urlLogin } from "../sncr/cliente";
 import { LIMIAR, precisaRepor, receberLote, reservar, saldo } from "../sncr/estoque";
 import { AutorizacaoExpirada, assinarHashes, pkce, trocarCodigo, urlAutorizacao } from "../assinatura/psc";
 import { completarCadeia } from "../validacao/cadeia";
@@ -17,7 +17,7 @@ import { linkEntrarSncr } from "../acesso/sncr";
 import { montar } from "./montagem";
 import type { PacienteAgent } from "./paciente";
 
-interface Token { cifrado: string; expira_em: number }
+interface Token { cifrado: string; expira_em: number; renovacao?: string }
 interface EstadoMedico {
   sncr?: Token;
   psc?: Token & { alias?: string };
@@ -129,7 +129,9 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     if (this.state.fluxos[nonce]?.tipo !== "sncr") throw new Error("pedido de entrada desconhecido ou expirado");
     const t = await trocarSessao(this.env.SNCR_BASE, session_id);
     const { [nonce]: _, ...fluxos } = this.state.fluxos;
-    this.setState({ ...this.state, fluxos, sncr: { cifrado: await cifrar(await this.segredo(), t.access_token), expira_em: t.expira_em } });
+    const chave = await this.segredo();
+    this.setState({ ...this.state, fluxos, sncr: { cifrado: await cifrar(chave, t.access_token), expira_em: t.expira_em, renovacao: t.refresh_token ? await cifrar(chave, t.refresh_token) : undefined } });
+    await this.env.OAUTH_KV.put(`sncr-token-campos:${this.medicoId}`, JSON.stringify({ em: new Date().toISOString(), campos: t.campos }), { expirationTtl: 90 * 86400 });
     // O acesso do SNCR vence em minutos e não se renova: cada entrada já enche o estoque para muito tempo.
     // RCE e RET vêm em blocos de 1.000 por pedido; notificações em lotes de até 50 por dia (todas somadas),
     // primeiro os tipos que têm documento esperando.
@@ -155,8 +157,22 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     return { ok: true, saldo: await saldo(this.env.DB, this.medicoId), valida_ate: new Date(t.expira_em).toISOString(), erros };
   }
 
+  /** Acesso do SNCR em vigor; renova pelo refresh_token quando o SNCR deu um. */
+  private async tokenSncr(): Promise<string | null> {
+    const atual = await this.token(this.state.sncr);
+    if (atual || !this.state.sncr?.renovacao) return atual;
+    try {
+      const chave = await this.segredo();
+      const n = await renovar(this.env.SNCR_TOKEN_URL, await decifrar(chave, this.state.sncr.renovacao));
+      this.setState({ ...this.state, sncr: { cifrado: await cifrar(chave, n.access_token), expira_em: n.expira_em, renovacao: n.refresh_token ? await cifrar(chave, n.refresh_token) : this.state.sncr.renovacao } });
+      return n.access_token;
+    } catch {
+      return null;
+    }
+  }
+
   private async repor(tipo: string) {
-    const token = await this.token(this.state.sncr);
+    const token = await this.tokenSncr();
     if (!token) return false;
     const medico = (await obterMedico(this.env.DB, this.medicoId))!;
     try {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { transicao, TransicaoInvalida } from "../src/dominio/estados";
 import { tipoPorLista } from "../src/catalogo";
-import { extrairNumeros, urlLogin } from "../src/sncr/cliente";
+import { expandirFaixa, extrairNumeros, urlLogin } from "../src/sncr/cliente";
 import { cifrar, decifrar } from "../src/cripto/cifra";
 import { quantidadePorExtenso } from "../src/render";
 
@@ -34,6 +34,8 @@ describe("SNCR", () => {
   it("extrai números de respostas aninhadas sem duplicar", () => {
     expect(extrairNumeros({ numeracoes: [{ numero: "SP123" }, { numero: "SP124" }], numero: "SP123" })).toEqual(["SP123", "SP124"]);
     expect(extrairNumeros({ data: { numeros: ["1", "2"] } })).toEqual(["1", "2"]);
+    expect(expandirFaixa("2411.1-00.0000998", "2411.1-00.0001001")).toEqual(["2411.1-00.0000998", "2411.1-00.0000999", "2411.1-00.0001000", "2411.1-00.0001001"]);
+    expect(expandirFaixa("A1", "A1")).toEqual(["A1"]);
   });
 });
 
