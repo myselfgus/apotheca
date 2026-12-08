@@ -29,14 +29,13 @@ const site = {
     const url = new URL(request.url);
     const p = url.pathname;
     if (p === "/saude") return Response.json({ ok: true });
-    // Teste interno do PrescriberAgent (chave em segredo do Worker; sem a chave, não existe).
+    // Teste interno do PrescriberAgent, só em simulação (chave em segredo do Worker; sem a chave, não existe).
     if (p === "/interno/prescrever" && request.method === "POST") {
       const chave = (env as unknown as { TESTE_CHAVE?: string }).TESTE_CHAVE;
       if (!chave || request.headers.get("x-teste") !== chave) return new Response("não encontrado", { status: 404 });
       const b = (await request.json()) as { medico_id: string; texto: string; chave?: string; paciente?: { slug?: string; cpf?: string; nome?: string }; simular?: boolean; modelo?: string };
-      // Teste do caminho do DoctorAgent: a ferramenta prescrever dele, que chama o Apotheca de volta.
-      if ((b as { via?: string }).via === "doctor") return Response.json(await (env.DR_DOCTOR as unknown as { ferramenta(n: string, a: unknown): Promise<unknown> }).ferramenta("prescrever", { pedido: b.texto, slug: b.paciente?.slug }));
-      return Response.json(await operacoes(env, b.medico_id).prescrever({ ...b, origem: "rpc" }));
+      // Só simulação: por aqui nada é emitido nem assinado.
+      return Response.json(await operacoes(env, b.medico_id).prescrever({ ...b, simular: true, origem: "rpc" }));
     }
     if (p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json") return Response.json(cartaoAgente(env), { headers: { "access-control-allow-origin": "*" } });
     if (p === "/authorize") return autorizar(request, env);
