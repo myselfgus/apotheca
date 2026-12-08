@@ -7,7 +7,7 @@
   "observability": { "enabled": true },
   "vars": {
     "BASE_URL": "https://apotheca.drgustavo.med.br",
-    "SNCR_BASE": "https://apigateway.hmg.apps.anvisa.gov.br/api-sncr/api/v1",
+    "SNCR_BASE": "https://sncr-api.hmg.apps.anvisa.gov.br/api/v1",
     "PSC_BASE": "",
     "PSC_CLIENT_ID": "",
     "MANTENEDORA_CNPJ": "",
