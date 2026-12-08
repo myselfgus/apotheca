@@ -37,13 +37,29 @@ const site = {
   },
 };
 
-export default new OAuthProvider({
-  apiRoute: ["/mcp", "/a2a"],
-  apiHandler: api as any,
-  defaultHandler: site as any,
-  authorizeEndpoint: "/authorize",
-  tokenEndpoint: "/token",
-  clientRegistrationEndpoint: "/register",
-  scopesSupported: ["documentos"],
-  accessTokenTTL: 3600,
-} as any);
+let provedor: { base: string; p: OAuthProvider<Env> } | null = null;
+function oauth(env: Env) {
+  if (provedor?.base !== env.BASE_URL) {
+    provedor = {
+      base: env.BASE_URL,
+      p: new OAuthProvider({
+        apiRoute: ["/mcp", "/a2a"],
+        apiHandler: api as any,
+        defaultHandler: site as any,
+        authorizeEndpoint: "/authorize",
+        tokenEndpoint: "/token",
+        clientRegistrationEndpoint: "/register",
+        scopesSupported: ["documentos"],
+        accessTokenTTL: 3600,
+        resourceMetadata: { resource: `${env.BASE_URL}/mcp`, resource_name: "Apotheca" },
+      } as any),
+    };
+  }
+  return provedor.p;
+}
+
+export default {
+  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    return oauth(env).fetch(request, env, ctx);
+  },
+} satisfies ExportedHandler<Env>;
