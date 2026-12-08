@@ -12,6 +12,8 @@ import { AutorizacaoExpirada, assinarHashes, pkce, trocarCodigo, urlAutorizacao 
 import { completarCadeia } from "../validacao/cadeia";
 import { assinarHash as assinarComA1, lerP12, POLITICA_PADES_AD_RB, type ModoAssinatura, type TitularA1 } from "../assinatura/a1";
 import { validar } from "../validador";
+import { avisarMedico } from "../entrega";
+import { linkEntrarSncr } from "../acesso/sncr";
 import { montar } from "./montagem";
 import type { PacienteAgent } from "./paciente";
 
@@ -128,15 +130,24 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     const t = await trocarSessao(this.env.SNCR_BASE, session_id);
     const { [nonce]: _, ...fluxos } = this.state.fluxos;
     this.setState({ ...this.state, fluxos, sncr: { cifrado: await cifrar(await this.segredo(), t.access_token), expira_em: t.expira_em } });
-    // Repõe o estoque dos tipos que estão esperando e libera os fluxos parados.
+    // O acesso do SNCR vence em minutos e não se renova: cada entrada já enche o estoque para muito tempo.
+    // RCE e RET vêm em blocos de 1.000 por pedido; notificações em lotes de até 50 por dia (todas somadas),
+    // primeiro os tipos que têm documento esperando.
     const esperando = this.state.esperando.sncr;
-    const tipos = new Set<string>();
+    const tiposEsperando = new Set<string>();
     for (const id of esperando) {
       const d = await this.env.DB.prepare("SELECT tipo FROM documentos WHERE id = ?").bind(id).first<{ tipo: string }>();
-      if (d) tipos.add(d.tipo);
+      if (d) tiposEsperando.add(d.tipo);
     }
+    const atual = await saldo(this.env.DB, this.medicoId);
     const erros: string[] = [];
-    for (const tipo of tipos) await this.repor(tipo).catch((e) => { erros.push(`${tipo}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)); });
+    const tentar = async (tipo: string) => this.repor(tipo).catch((e) => { erros.push(`${tipo}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)); return false; });
+    for (const tipo of ["RCE", "RET"]) if (tiposEsperando.has(tipo) || (atual[tipo] ?? 0) < LIMIAR[tipo]) await tentar(tipo);
+    const notificacoes = ["NRA", "NRB", "NRR", "NRB2", "NRT"].sort((a, b) => Number(tiposEsperando.has(b)) - Number(tiposEsperando.has(a)));
+    for (const tipo of notificacoes) {
+      if (!tiposEsperando.has(tipo) && (atual[tipo] ?? 0) >= LIMIAR[tipo]) continue;
+      if (await tentar(tipo)) break; // limite diário de 50 somando as notificações
+    }
     for (const id of esperando) await (await this.env.EMISSAO.get(id)).sendEvent({ type: "sncr", payload: {} }).catch(() => undefined);
     this.setState({ ...this.state, esperando: { ...this.state.esperando, sncr: [] } });
     return { ok: true, saldo: await saldo(this.env.DB, this.medicoId), valida_ate: new Date(t.expira_em).toISOString(), erros };
@@ -149,7 +160,7 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     try {
       const numeros = await pedirLote(this.env.SNCR_BASE, token, {
         tipo, conselho: medico.conselho, documento: medico.cpf, uf: medico.uf, cnpj: this.env.MANTENEDORA_CNPJ,
-        quantidade: tipo === "RCE" || tipo === "RET" ? undefined : Math.max(LIMIAR[tipo] ?? 10, 10),
+        quantidade: tipo === "RCE" || tipo === "RET" ? undefined : 50,
       });
       await receberLote(this.env.DB, this.medicoId, tipo, numeros);
       return numeros.length > 0;
@@ -159,13 +170,23 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     }
   }
 
+  /** Estoque abaixo do limiar: repõe se a entrada ainda vale; senão avisa o médico uma vez por dia. */
+  private async avisarEstoqueBaixo(tipo: string) {
+    if (await this.repor(tipo).catch(() => false)) return;
+    const dia = new Date().toISOString().slice(0, 10);
+    const chave = `aviso-sncr:${this.medicoId}:${dia}`;
+    if (await this.env.OAUTH_KV.get(chave)) return;
+    await this.env.OAUTH_KV.put(chave, "1", { expirationTtl: 2 * 86400 });
+    await avisarMedico(this.env, this.medicoId, "estoque", await linkEntrarSncr(this.env, this.medicoId)).catch(() => false);
+  }
+
   /** Reserva o número SNCR do documento; se não houver estoque nem sessão, devolve o link para o médico entrar. */
   async reservarNumero(documento_id: string, tipo: TipoDocumento): Promise<{ numero: string } | Pendencia> {
     if (!SNCR_TIPOS.has(tipo)) throw new Error(`${tipo} não usa numeração SNCR`);
     let numero = await reservar(this.env.DB, this.medicoId, tipo, documento_id);
     if (!numero && (await this.repor(tipo))) numero = await reservar(this.env.DB, this.medicoId, tipo, documento_id);
     if (numero) {
-      if (await precisaRepor(this.env.DB, this.medicoId, tipo)) this.ctx.waitUntil(this.repor(tipo).catch(() => false));
+      if (await precisaRepor(this.env.DB, this.medicoId, tipo)) this.ctx.waitUntil(this.avisarEstoqueBaixo(tipo));
       return { numero };
     }
     if (!this.state.esperando.sncr.includes(documento_id))

@@ -182,16 +182,18 @@ ${consultorio}${registroMed ? ` · ${registroMed}` : ""}`,
 }
 
 /** Avisa o médico quando a emissão espera por ele (entrar no SNCR ou autorizar a assinatura). */
-export async function avisarMedico(env: Env, medico_id: string, motivo: "sncr" | "assinatura", url: string) {
+export async function avisarMedico(env: Env, medico_id: string, motivo: "sncr" | "assinatura" | "estoque", url: string) {
   const med = await obterMedico(env.DB, medico_id);
   if (!med?.email || !env.EMAIL) return false;
-  const assunto = motivo === "sncr" ? "Numeração do SNCR" : "Autorizar a assinatura dos documentos";
+  const assunto = motivo === "sncr" ? "Numeração do SNCR" : motivo === "estoque" ? "Numeração do SNCR acabando" : "Autorizar a assinatura dos documentos";
   const explica = motivo === "sncr"
-    ? "Há documentos esperando numeração do SNCR. Abra a página abaixo e entre com a sua conta gov.br; a emissão continua sozinha em seguida."
+    ? "Há documentos esperando numeração do SNCR. Entre com a sua conta gov.br pelo botão abaixo; o Apotheca já traz um estoque grande de números e a emissão continua sozinha."
+    : motivo === "estoque"
+    ? "Os números do SNCR estão acabando. Entre com a sua conta gov.br pelo botão abaixo para o Apotheca trazer um novo estoque; as receitas continuam saindo sem pedir nada até lá."
     : "Há documentos prontos esperando a sua assinatura. Autorize no aplicativo do seu certificado pelo link abaixo; a emissão continua sozinha em seguida.";
   const html = layoutApotheca({
     assunto, base: env.BASE_URL, saudacao: assunto, intro: texto(escEmail(explica)),
-    corpo: linha(`${botao(url, motivo === "sncr" ? "Abrir a página do SNCR" : "Autorizar a assinatura")}${linkCru(url)}`),
+    corpo: linha(`${botao(url, motivo === "assinatura" ? "Autorizar a assinatura" : "Entrar com gov.br")}${linkCru(url)}`),
     assinatura: { nome: "Apotheca" }, remetente: env.EMAIL_REMETENTE,
   });
   await env.EMAIL.send({ to: med.email, from: remetente(env), subject: assunto, text: `${explica}\n\n${url}`, html });

@@ -47,6 +47,8 @@ export interface Env {
   DR_DOCTOR?: Service<DoctorRpc>;
   TNT?: Service & { usarAgente(quem: string, agente: string, texto: string): Promise<RespostaTnt> };
   MODELO_PRESCRITOR: string;
+  /** Página do médico (DoctorAgent), para voltar depois do login do SNCR. */
+  MEDICO_PAGINA?: string;
   EMISSAO: Workflow;
   OAUTH_KV: KVNamespace;
   LOADER: WorkerLoader;

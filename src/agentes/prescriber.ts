@@ -10,7 +10,7 @@ import { paraRegistro, porCpf, porNome, type DadosPaciente } from "../dados/paci
 import { NOME_TIPO, TIPOS, type PacienteRegistro, type Recusa, type Registro, type TipoDocumento } from "../dominio/tipos";
 import type { PedidoEstruturado } from "../ia/interpretar";
 import { validar } from "../validador";
-import { linkSncr } from "../acesso/sncr";
+import { linkEntrarSncr } from "../acesso/sncr";
 import { montar } from "./montagem";
 import type { MedicoAgent } from "./medico";
 import type { PacienteAgent } from "./paciente";
@@ -32,6 +32,8 @@ export interface EntradaPrescricao {
 
 export interface DocumentoEmitido {
   id: string; tipo: TipoDocumento; estado: string; codigo: string; acesso: string | null; link: string; recusas: Recusa[];
+  /** Para mostrar: nome do tipo, paciente e o conteúdo em linhas curtas. */
+  nome: string; paciente: string; linhas: string[];
 }
 
 export interface RespostaPrescricao {
@@ -329,11 +331,23 @@ export class PrescriberAgent extends Think<Env> {
     for (;;) {
       const r = await this.env.DB.prepare("SELECT id, tipo, estado, codigo, registro_json, recusas_json FROM documentos WHERE pedido_id = ? ORDER BY criado_em").bind(pedido_id)
         .all<{ id: string; tipo: TipoDocumento; estado: string; codigo: string; registro_json: string; recusas_json: string | null }>();
-      const docs: DocumentoEmitido[] = r.results.map((d) => ({
-        id: d.id, tipo: d.tipo, estado: d.estado, codigo: d.codigo, acesso: (JSON.parse(d.registro_json) as Registro).acesso ?? null,
-        link: `${this.env.BASE_URL}/d/${d.codigo}${(JSON.parse(d.registro_json) as Registro).acesso ? `/${(JSON.parse(d.registro_json) as Registro).acesso}` : ""}`,
-        recusas: d.recusas_json ? JSON.parse(d.recusas_json) : [],
-      }));
+      const docs: DocumentoEmitido[] = r.results.map((d) => {
+        const reg = JSON.parse(d.registro_json) as Registro & { exames?: string[]; afastamento?: { dias: number; inicio: string }; destino?: string };
+        const linhas = [
+          ...(reg.itens ?? []).map((i) => [i.descricao, [i.dose, i.frequencia, i.duracao_dias ? `por ${i.duracao_dias} dias` : ""].filter(Boolean).join(", "), i.quantidade].filter(Boolean).join(" · ")),
+          ...(reg.exames ?? []),
+          ...(reg.afastamento ? [`${reg.afastamento.dias} dia(s) de afastamento a partir de ${reg.afastamento.inicio.split("-").reverse().join("/")}`] : []),
+          ...(reg.destino ? [`Para: ${reg.destino}`] : []),
+          ...(reg.motivo ? [`CID-10 ${reg.motivo.codigo}${reg.motivo.descricao ? ` · ${reg.motivo.descricao}` : ""}`] : []),
+          ...(reg.texto && !(reg.itens?.length) ? [reg.texto.slice(0, 280)] : []),
+        ];
+        return {
+          id: d.id, tipo: d.tipo, estado: d.estado, codigo: d.codigo, acesso: reg.acesso ?? null,
+          link: `${this.env.BASE_URL}/d/${d.codigo}${reg.acesso ? `/${reg.acesso}` : ""}`,
+          recusas: d.recusas_json ? JSON.parse(d.recusas_json) : [],
+          nome: NOME_TIPO[d.tipo], paciente: reg.paciente?.nome ?? "", linhas,
+        };
+      });
       const pronto = docs.length > 0 && docs.every((d) => ESTADOS_FINAIS.has(d.estado));
       let parado = docs.some((d) => d.estado === "aguardando_numeracao" || d.recusas.length);
       if (!parado && docs.some((d) => d.estado === "aguardando_assinatura")) {
@@ -342,7 +356,7 @@ export class PrescriberAgent extends Think<Env> {
       }
       if (pronto || parado || Date.now() >= fim) {
         const pendencias: RespostaPrescricao["pendencias"] = [];
-        if (docs.some((d) => d.estado === "aguardando_numeracao")) pendencias.push({ precisa: "sncr", url: await linkSncr(this.env, (await this.entrada()).medico_id) });
+        if (docs.some((d) => d.estado === "aguardando_numeracao")) pendencias.push({ precisa: "sncr", url: await linkEntrarSncr(this.env, (await this.entrada()).medico_id) });
         if (docs.some((d) => d.estado === "aguardando_assinatura")) {
           const url = await (await getAgentByName<Env, MedicoAgent>(this.env.MEDICO, (await this.entrada()).medico_id)).abrirSessaoAssinatura();
           if (url) pendencias.push({ precisa: "assinatura", url });

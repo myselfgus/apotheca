@@ -11,7 +11,7 @@ import { renderizar } from "../render";
 import { embutirAssinatura, prepararPdf } from "../assinatura/pades";
 import { filtroDoModo, modoAssinatura } from "../assinatura/a1";
 import { marcarUsado } from "../sncr/estoque";
-import { linkSncr } from "../acesso/sncr";
+import { linkEntrarSncr } from "../acesso/sncr";
 import { avisarMedico, enviarAoPaciente, enviarRepm, guardarNaPasta } from "../entrega";
 
 type Params = { documento_id: string; medico_id: string };
@@ -46,7 +46,7 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
           const res: Pendencia | { numero: string } = pendente(bruto) ? { precisa: bruto.precisa, url: bruto.url } : { numero: (bruto as { numero: string }).numero };
           if (pendente(res)) {
             if (d.estado === "validado") await mudarEstado(this.env.DB, documento_id, "aguardando_numeracao", "apotheca");
-            if (tentativa === 0) await avisarMedico(this.env, medico_id, "sncr", await linkSncr(this.env, medico_id)).catch(() => false);
+            if (tentativa === 0) await avisarMedico(this.env, medico_id, "sncr", await linkEntrarSncr(this.env, medico_id)).catch(() => false);
             return res;
           }
           const reg = JSON.parse(d.registro_json) as Registro;

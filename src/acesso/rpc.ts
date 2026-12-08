@@ -1,12 +1,15 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Env } from "../env";
 import { operacoes } from "./operacoes";
+import { estadoSncr } from "./sncr";
 import { cadastrarMedico, type LinhaMedico } from "../dados/medicos";
 import type { EntradaPedido } from "../agentes/medico";
 import type { Prescritor } from "../dominio/tipos";
 
 /** RPC para os Workers do médico (service binding com entrypoint ApothecaRpc). */
 export class ApothecaRpc extends WorkerEntrypoint<Env> {
+  /** Numeração do SNCR do médico (estoque, se está entrando agora e o link do gov.br), para a página do DoctorAgent. */
+  sncr(medico_id: string) { return estadoSncr(this.env, medico_id); }
   /** A chamada única: pedido em texto livre → receita emitida (ou o que falta). */
   prescrever(medico_id: string, e: { texto: string; chave?: string; paciente?: { slug?: string; cpf?: string; nome?: string }; origem?: "doctor" | "paciente" | "rpc"; simular?: boolean; modelo?: string }) {
     return operacoes(this.env, medico_id).prescrever({ ...e, origem: e.origem ?? "rpc" });
