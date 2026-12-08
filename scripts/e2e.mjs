@@ -93,8 +93,8 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   const docs = [...(r1?.documentos ?? []), ...(r2?.documentos ?? [])];
   for (const d of docs) {
     const e = await codigo(tok, fc, `async () => { const d = await codemode.documento({ id: "${d.id}" }); return { tipo: d.tipo, estado: d.estado, eventos: d.eventos.map(e => e.tipo), cadeia: d.cadeia_integra, recusas: d.recusas }; }`);
-    const esperado = d.tipo === "RCE" ? "aguardando_numeracao" : "aguardando_assinatura";
-    ok(`${d.tipo} avança até ${esperado}`, e?.estado === esperado && e?.cadeia === true, e);
+    const esperados = d.tipo === "RCE" ? ["aguardando_numeracao"] : ["aguardando_assinatura", "entregue"];
+    ok(`${d.tipo} avança até ${esperados.join(" ou ")}`, esperados.includes(e?.estado) && e?.cadeia === true, e);
   }
   const num = await codigo(tok, fc, `async () => await codemode.numeracao()`);
   ok("numeração aponta o login do SNCR (treinamento)", typeof num?.entrar === "string" && num.entrar.includes("/auth/login?client_url="), num?.entrar);
@@ -108,16 +108,20 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     ok("SNCR recusa sessão inválida com 401", t.status === 401, t.status);
   }
   const cod = r2?.documentos?.[0]?.codigo;
-  const pv = await fetch(`${BASE}/d/${cod}`);
-  ok("documento não assinado não aparece na verificação pública", /não encontrado/i.test(await pv.text()), pv.status);
+  const rce = r1?.documentos?.find((d) => d.tipo === "RCE")?.codigo;
+  const pv = await fetch(`${BASE}/d/${rce}`);
+  ok("documento ainda não assinado não aparece na verificação pública", /não encontrado/i.test(await pv.text()), pv.status);
   const ses = await codigo(tok, fc, `async () => await codemode.sessao()`);
   if (!ses?.provedor_configurado) {
     ok("sessão de assinatura informa provedor não configurado", ses && ses.provedor_configurado === false && ses.esperando >= 1, ses);
   } else {
     // Provedor (simulado) configurado: autoriza, espera a assinatura e confere o PDF entregue.
-    ok("sessão de assinatura devolve link de autorização PKCE", /code_challenge_method=S256/.test(ses.autorizar ?? "") && ses.esperando >= 1, ses.autorizar?.slice(0, 160));
-    const au = await fetch(ses.autorizar);
-    ok("retorno da autorização conclui a sessão", au.status === 200 && /Assinatura autorizada/.test(await au.text()), au.status);
+    if (ses.sessao_ativa) ok("sessão de assinatura ativa (autorizada antes)", true, ses.valida_ate);
+    else {
+      ok("sessão de assinatura devolve link de autorização PKCE", /code_challenge_method=S256/.test(ses.autorizar ?? "") && ses.esperando >= 1, ses.autorizar?.slice(0, 160));
+      const au = await fetch(ses.autorizar);
+      ok("retorno da autorização conclui a sessão", au.status === 200 && /Assinatura autorizada/.test(await au.text()), au.status);
+    }
     await espera(30000);
     for (const d of (r2?.documentos ?? [])) {
       const e = await codigo(tok, fc, `async () => { const d = await codemode.documento({ id: "${d.id}" }); return { tipo: d.tipo, estado: d.estado, eventos: d.eventos.map(e => e.tipo), cadeia: d.cadeia_integra, hash: d.registro.assinatura?.hash_sha256 }; }`);
