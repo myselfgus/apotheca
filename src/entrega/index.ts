@@ -1,3 +1,4 @@
+import { LINKS_ICONE } from "../acesso/icones";
 import type { Env } from "../env";
 import { NOME_TIPO, type Registro } from "../dominio/tipos";
 import { documentoPorCodigo, type LinhaDocumento } from "../dados/documentos";
@@ -9,7 +10,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const remetente = (env: Env) => ({ email: env.EMAIL_REMETENTE, name: "Documentos médicos" });
 
 function pagina(titulo: string, corpo: string) {
-  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(titulo)}</title>
+  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(titulo)}</title>${LINKS_ICONE}
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 20px;color:#1a1a1a}h1{font-size:22px}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px}dt{color:#666}input,button{font:inherit;padding:8px 12px}button{cursor:pointer}.ok{color:#0a6b2d}.nao{color:#a11}</style>
 <body>${corpo}</body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
 }
