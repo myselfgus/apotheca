@@ -16,7 +16,7 @@ const extenso = (n: number): string => {
 };
 /** "60 comprimidos" → "60 (sessenta) comprimidos" — controlados exigem quantidade por extenso. */
 export function quantidadePorExtenso(q: string): string {
-  return q.replace(/^(\d+)(?!\s*\()/, (_, n) => `${n} (${extenso(+n)})`);
+  return q.replace(/^(\d+)(?![\d\s]*\()/, (_, n) => `${n} (${extenso(+n)})`);
 }
 
 const dataBr = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
