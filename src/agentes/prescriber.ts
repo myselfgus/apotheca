@@ -92,7 +92,10 @@ const refPaciente = z.object({
   slug: opt(z.string()).describe("Nome da pasta do paciente (vem da ferramenta paciente)."),
   cpf: opt(z.string()), nome: opt(z.string()),
 });
-const montagem = z.object({ paciente: refPaciente, documentos: z.array(documento).min(1) });
+const montagem = z.object({
+  paciente: refPaciente, documentos: z.array(documento).min(1),
+  nova_receita: opt(z.boolean()).describe("true quando o conferir avisou de documento recente com o mesmo medicamento e este pedido é uma receita nova (renovação), não uma correção."),
+});
 
 /** Tira null/undefined/"" recursivamente (os modelos mandam null nos campos opcionais). */
 function limpo<T>(v: T): T {
@@ -338,6 +341,9 @@ export class PrescriberPaciente extends Think<Env> {
     if (c.pacienteProblema) return { emitido: false, paciente: c.pacienteProblema };
     const recusas = c.documentos.flatMap((d) => d.recusas ?? []);
     if (recusas.length) return { emitido: false, recusas };
+    // Mesmo medicamento emitido há pouco: só emite depois de decidir se é correção (substitui) ou receita nova.
+    if (c.avisos?.length && !c.documentos.some((d) => (d as { substitui?: string }).substitui) && !m.nova_receita)
+      return { emitido: false, avisos: c.avisos, decidir: "Se o pedido corrige o documento citado, chame emitir de novo com substitui no documento. Se é uma receita nova (renovação), chame emitir com nova_receita: true." };
     if (e.simular) {
       await this.gravar("simulado", { paciente: c.paciente!.registro.nome, documentos: c.documentos });
       return { emitido: false, simulacao: true, aviso: "Teste: tudo conferido, nada foi emitido. Termine aqui." };
@@ -508,8 +514,13 @@ export class PrescriberAgent extends Agent<Env> {
 
   /** Recomeça a conversa do subagente de um paciente (os registros dos pedidos ficam). */
   async limparConversa(nome: string) {
+    try {
+      // Reinicia o subagente (o armazenamento fica) para ele subir com o código atual.
+      this.abortSubAgent(PrescriberPaciente, nome, "recomeçar a conversa");
+    } catch { /* não estava rodando */ }
     const filho = await this.subAgent(PrescriberPaciente, nome);
-    return filho.limparConversa();
+    try { return await filho.limparConversa(); }
+    catch (e) { return { erro: String((e as Error)?.message ?? e).slice(0, 300), etapa: "subagente" }; }
   }
 
   async onRequest() { return new Response("não encontrado", { status: 404 }); }
