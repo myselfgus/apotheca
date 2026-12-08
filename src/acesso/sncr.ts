@@ -37,6 +37,7 @@ export async function estadoSncr(env: Env, medico_id: string) {
     saldo: Object.fromEntries(TIPOS_SNCR.map((t) => [t, est.sncr.saldo[t] ?? 0])),
     nomes: Object.fromEntries(TIPOS_SNCR.map((t) => [t, NOME_TIPO[t]])),
     esperando: esperando?.n ?? 0,
+    ultima_entrada: (await env.OAUTH_KV.get<{ em: string; erros: string[] }>(`sncr-ultimo:${medico_id}`, "json")) ?? null,
     entrar: await linkEntrarSncr(env, medico_id),
   };
 }

@@ -148,6 +148,8 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
       if (!tiposEsperando.has(tipo) && (atual[tipo] ?? 0) >= LIMIAR[tipo]) continue;
       if (await tentar(tipo)) break; // limite diário de 50 somando as notificações
     }
+    const depois = await saldo(this.env.DB, this.medicoId);
+    await this.env.OAUTH_KV.put(`sncr-ultimo:${this.medicoId}`, JSON.stringify({ em: new Date().toISOString(), erros, saldo: depois }), { expirationTtl: 90 * 86400 });
     for (const id of esperando) await (await this.env.EMISSAO.get(id)).sendEvent({ type: "sncr", payload: {} }).catch(() => undefined);
     this.setState({ ...this.state, esperando: { ...this.state.esperando, sncr: [] } });
     return { ok: true, saldo: await saldo(this.env.DB, this.medicoId), valida_ate: new Date(t.expira_em).toISOString(), erros };
@@ -159,7 +161,8 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     const medico = (await obterMedico(this.env.DB, this.medicoId))!;
     try {
       const numeros = await pedirLote(this.env.SNCR_BASE, token, {
-        tipo, conselho: medico.conselho, documento: medico.cpf, uf: medico.uf, cnpj: this.env.MANTENEDORA_CNPJ,
+        // "documento" é o número no conselho (exemplo da Anvisa: conselho CRM, documento 67665, uf SP), não o CPF.
+        tipo, conselho: medico.conselho, documento: medico.numero, uf: medico.uf, cnpj: this.env.MANTENEDORA_CNPJ,
         quantidade: tipo === "RCE" || tipo === "RET" ? undefined : 50,
       });
       await receberLote(this.env.DB, this.medicoId, tipo, numeros);
