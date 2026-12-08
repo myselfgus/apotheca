@@ -1,5 +1,4 @@
 import type { MedicoAgent } from "./agentes/medico";
-import type { PacienteAgent } from "./agentes/paciente";
 import type { PrescriberAgent } from "./agentes/prescriber";
 
 /** Dados do paciente para a receita, entregues pelo PatientAgent (wsk), que pergunta ao cadastro do consultório. */
@@ -41,8 +40,9 @@ export interface Env {
   DOCS: R2Bucket;
   AI: Ai;
   MEDICO: DurableObjectNamespace<MedicoAgent>;
-  PACIENTE: DurableObjectNamespace<PacienteAgent>;
   PRESCRIBER: DurableObjectNamespace<PrescriberAgent>;
+  /** Agent Memory (namespace apotheca): perfis do médico e de cada paciente. */
+  MEMORIA?: AgentMemoryNamespace;
   WSK?: Service<WskRpc>;
   DR_DOCTOR?: Service<DoctorRpc>;
   TNT?: Service & { usarAgente(quem: string, agente: string, texto: string): Promise<RespostaTnt> };

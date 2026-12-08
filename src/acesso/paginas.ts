@@ -1,7 +1,6 @@
 import { LINKS_ICONE } from "./icones";
-import { getAgentByName } from "agents";
 import type { Env } from "../env";
-import type { MedicoAgent } from "../agentes/medico";
+import { diretorio } from "../diretorio";
 import { conferirChave, idMedico } from "../dados/medicos";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -19,7 +18,7 @@ export async function retornoAssinatura(env: Env, url: URL) {
   const i = state.lastIndexOf(".");
   if (!code || i < 0) return pagina("Assinatura", `<h1>Autorização não concluída</h1><p>${esc(url.searchParams.get("error_description") ?? url.searchParams.get("error") ?? "Resposta incompleta do certificado.")}</p>`, undefined, 400);
   try {
-    const r = await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, state.slice(0, i))).concluirAssinatura(state.slice(i + 1), code);
+    const r = await diretorio(env, state.slice(0, i)).concluirAssinatura(state.slice(i + 1), code);
     const ate = new Date(r.valida_ate).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
     return pagina("Assinatura", `<h1>Assinatura autorizada</h1><p>Válida até ${esc(ate)}. Os documentos prontos estão sendo assinados e enviados.</p><p>Pode fechar esta página.</p>`);
   } catch (e) {
@@ -86,7 +85,7 @@ export async function certificado(request: Request, env: Env) {
   const bytes = new Uint8Array(await arquivo.arrayBuffer());
   let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   try {
-    const t = await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, medico_id)).instalarA1(btoa(s), String(f.get("senha") ?? ""));
+    const t = await diretorio(env, medico_id).instalarA1(btoa(s), String(f.get("senha") ?? ""));
     const ate = new Date(t.valido_ate).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
     return pagina("Certificado A1", `<h1>Certificado instalado</h1><p>${esc(t.nome)} — ${esc(t.tipo)}${t.cnpj ? ` da empresa de CNPJ ${esc(t.cnpj.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5"))}` : ""}, emitido por ${esc(t.emissor)}, válido até ${esc(ate)}.</p><p>Pode fechar esta página.</p>`);
   } catch (e) {

@@ -1,6 +1,5 @@
-import { getAgentByName } from "agents";
 import type { Env } from "../env";
-import type { MedicoAgent } from "../agentes/medico";
+import { diretorio } from "../diretorio";
 import { NOME_TIPO, type Registro, type TipoDocumento } from "../dominio/tipos";
 import { NAO, OK, moldura } from "../entrega/validacao";
 
@@ -30,7 +29,7 @@ export async function linkEntrarSncr(env: Env, medico_id: string): Promise<strin
 
 /** Estado da numeração para o DoctorAgent mostrar na página do médico. */
 export async function estadoSncr(env: Env, medico_id: string) {
-  const est = await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, medico_id)).estado();
+  const est = await diretorio(env, medico_id).estado();
   const esperando = await env.DB.prepare("SELECT COUNT(*) n FROM documentos WHERE medico_id = ? AND estado = 'aguardando_numeracao'").bind(medico_id).first<{ n: number }>();
   return {
     conectado: est.sncr.sessao_ativa, valida_ate: est.sncr.valida_ate,
@@ -65,7 +64,7 @@ export async function paginaSncr(env: Env, url: URL): Promise<Response> {
   const t = url.searchParams.get("t");
   const medico_id = await medicoDoToken(env, t);
   if (!medico_id) return invalido();
-  const est = await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, medico_id)).estado();
+  const est = await diretorio(env, medico_id).estado();
   const esperando = await env.DB.prepare(
     `SELECT d.tipo, d.criado_em, d.registro_json FROM documentos d WHERE d.medico_id = ? AND d.estado = 'aguardando_numeracao' ORDER BY d.criado_em`,
   ).bind(medico_id).all<{ tipo: TipoDocumento; criado_em: string; registro_json: string }>();
@@ -91,7 +90,7 @@ ${docs ? `<section class="cartao"><p class="rot">Esperando numeração</p><ol>${
 export async function entrarSncr(env: Env, url: URL): Promise<Response> {
   const medico_id = await medicoDoToken(env, url.searchParams.get("t"));
   if (!medico_id) return invalido();
-  const destino = await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, medico_id)).entrarSncr();
+  const destino = await diretorio(env, medico_id).entrarSncr();
   return new Response(null, { status: 303, headers: { location: destino, "cache-control": "no-store" } });
 }
 
@@ -101,7 +100,7 @@ export async function retornoSncr(env: Env, medico_id: string, nonce: string, ur
   const voltar = async () => `<div class="acoes">${env.MEDICO_PAGINA && env.DR_CLIENTES_MEDICO === medico_id ? `<a class="btn pri" href="${esc(env.MEDICO_PAGINA)}">Voltar à sua página</a>` : ""}<a class="btn" href="${esc(await linkSncr(env, medico_id))}">Ver a numeração</a></div>`;
   if (!session_id) return moldura("SNCR", `<span class="selo">SNCR · Anvisa</span><h1>Entrada não concluída</h1><div class="estado nao">${NAO}O gov.br não devolveu a sessão</div>${await voltar()}`, 400);
   try {
-    const r = await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, medico_id)).concluirSncr(nonce, session_id);
+    const r = await diretorio(env, medico_id).concluirSncr(nonce, session_id);
     const total = Object.values(r.saldo).reduce((a, b) => a + b, 0);
     const erros = r.erros.length ? `<section class="cartao"><p class="rot">Resposta do SNCR</p><ul class="itens">${r.erros.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></section>` : "";
     return moldura("SNCR", `<span class="selo">SNCR · Anvisa</span><h1>Conectado</h1>

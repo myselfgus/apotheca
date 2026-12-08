@@ -1,7 +1,7 @@
 import { getAgentByName } from "agents";
 import type { Env } from "../env";
-import type { EntradaPedido, MedicoAgent } from "../agentes/medico";
-import type { PacienteAgent } from "../agentes/paciente";
+import { diretorio, type EntradaPedido } from "../diretorio";
+import { historico as historicoPaciente } from "../dados/historico";
 import type { EntradaPrescricao, PrescriberAgent, RespostaPrescricao } from "../agentes/prescriber";
 import { buscar, cid } from "../catalogo";
 import { documentoPorCodigo, mudarEstado, obterDocumento } from "../dados/documentos";
@@ -17,7 +17,7 @@ import type { Registro } from "../dominio/tipos";
 
 /** Operações expostas a MCP, A2A e RPC. Sempre no escopo de um médico autenticado. */
 export function operacoes(env: Env, medico_id: string) {
-  const agente = () => getAgentByName<Env, MedicoAgent>(env.MEDICO, medico_id);
+  const agente = async () => diretorio(env, medico_id);
   const doMedico = async (idOuCodigo: string) => {
     const d = (await obterDocumento(env.DB, idOuCodigo)) ?? (await documentoPorCodigo(env.DB, idOuCodigo.toUpperCase()));
     if (!d || d.medico_id !== medico_id) throw new Error("documento não encontrado");
@@ -84,7 +84,7 @@ export function operacoes(env: Env, medico_id: string) {
         }
       }
       let historico: unknown[] = [];
-      if (p.cpf) historico = await (await getAgentByName<Env, PacienteAgent>(env.PACIENTE, `${medico_id}:${p.cpf}`)).historico(20);
+      if (p.cpf) historico = await historicoPaciente(env.DB, medico_id, p.cpf, 20);
       return { paciente: paraRegistro(p), retomados, historico };
     },
     async numeracao() {

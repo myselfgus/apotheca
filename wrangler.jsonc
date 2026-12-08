@@ -4,7 +4,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "routes": [{ "pattern": "apotheca.voither.com", "custom_domain": true }, { "pattern": "apotheca.drgustavo.med.br", "custom_domain": true }],
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": true }, "traces": { "enabled": true } },
   "vars": {
     "BASE_URL": "https://apotheca.voither.com",
     // O SNCR (Anvisa) só aceita endereço de retorno .br: o login do gov.br volta por este endereço.
@@ -24,6 +24,8 @@
     "EMAIL_REMETENTE": "apotheca@voither.com"
   },
   "ai": { "binding": "AI" },
+  // Agent Memory: perfis do médico e de cada paciente (PrescriberAgent).
+  "agent_memory": [{ "binding": "MEMORIA", "namespace": "apotheca" }],
   "d1_databases": [
     { "binding": "DB", "database_name": "apotheca", "database_id": "fe815c98-54be-41a2-a0a0-f83eb2c62530", "migrations_dir": "migrations" },
     { "binding": "CT", "database_name": "clinical-terminology", "database_id": "dae7213d-533a-406f-ad93-bd7233ea2144" }
@@ -32,11 +34,10 @@
   "durable_objects": {
     "bindings": [
       { "name": "MEDICO", "class_name": "MedicoAgent" },
-      { "name": "PACIENTE", "class_name": "PacienteAgent" },
       { "name": "PRESCRIBER", "class_name": "PrescriberAgent" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MedicoAgent", "PacienteAgent"] }, { "tag": "v2", "new_sqlite_classes": ["PrescriberAgent"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MedicoAgent", "PacienteAgent"] }, { "tag": "v2", "new_sqlite_classes": ["PrescriberAgent"] }, { "tag": "v3", "deleted_classes": ["PacienteAgent"] }],
   "workflows": [{ "name": "apotheca-emissao", "binding": "EMISSAO", "class_name": "EmissaoWorkflow" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "da9f7237d2dc452385bd4fc9a8942c38" }],
   "worker_loaders": [{ "binding": "LOADER" }],

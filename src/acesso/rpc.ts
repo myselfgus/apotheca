@@ -3,7 +3,7 @@ import type { Env } from "../env";
 import { operacoes } from "./operacoes";
 import { estadoSncr } from "./sncr";
 import { cadastrarMedico, type LinhaMedico } from "../dados/medicos";
-import type { EntradaPedido } from "../agentes/medico";
+import type { EntradaPedido } from "../diretorio";
 import type { Prescritor } from "../dominio/tipos";
 
 /** RPC para os Workers do médico (service binding com entrypoint ApothecaRpc). */

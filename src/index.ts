@@ -1,3 +1,4 @@
+import { diretorio } from "./diretorio";
 import type { Registro } from "./dominio/tipos";
 import { chaveModelo, renderizarModeloAnvisa } from "./render/modelo-anvisa";
 import { getAgentByName } from "agents";
@@ -13,7 +14,6 @@ import { operacoes } from "./acesso/operacoes";
 import { arquivoValidador, preflight, validacaoComCodigo, verificacao } from "./entrega";
 
 export { MedicoAgent } from "./agentes/medico";
-export { PacienteAgent } from "./agentes/paciente";
 export { PrescriberAgent } from "./agentes/prescriber";
 export { EmissaoWorkflow } from "./workflows/emissao";
 export { ApothecaRpc } from "./acesso/rpc";
@@ -39,7 +39,12 @@ const site = {
       const chave = (env as unknown as { TESTE_CHAVE?: string }).TESTE_CHAVE;
       if (!chave || request.headers.get("x-teste") !== chave) return new Response("não encontrado", { status: 404 });
       const b = (await request.json()) as { medico_id: string; texto: string; chave?: string; paciente?: { slug?: string; cpf?: string; nome?: string }; simular?: boolean; modelo?: string };
-      if ((b as { sondar?: string[] }).sondar) return Response.json(await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, b.medico_id)).sondarSncr((b as unknown as { sondar: string[] }).sondar));
+      if ((b as { sondar?: string[] }).sondar) return Response.json(await diretorio(env, b.medico_id).sondarSncr((b as unknown as { sondar: string[] }).sondar));
+      // Troca para o diretório: copia o estado do antigo MedicoAgent (mesma chave de cifra) e mostra o resultado.
+      if ((b as { migrar_diretorio?: boolean }).migrar_diretorio) {
+        const antigo = await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, b.medico_id)).exportar();
+        return Response.json(await diretorio(env, b.medico_id).importar(antigo as any));
+      }
       // Prévia do PDF no modelo oficial da Anvisa a partir de um registro de teste (não grava, não numera, não assina).
       const previa = (b as unknown as { previa?: Registro }).previa;
       if (previa) {

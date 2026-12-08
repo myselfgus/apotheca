@@ -12,8 +12,10 @@ import type { PedidoEstruturado } from "../ia/interpretar";
 import { validar } from "../validador";
 import { linkEntrarSncr } from "../acesso/sncr";
 import { montar } from "./montagem";
-import type { MedicoAgent } from "./medico";
-import type { PacienteAgent } from "./paciente";
+import { diretorio } from "../diretorio";
+import { historico, medicamentosEmUso } from "../dados/historico";
+import { guardarPedido, lembrar, perfilMedico, perfilPaciente } from "./memoria";
+import { marcar, rastrear } from "../rastreio";
 
 /** Um pedido de prescrição. Qualquer entrada (DoctorAgent, PatientAgent, MCP, A2A, RPC) chega aqui. */
 export interface EntradaPrescricao {
@@ -50,7 +52,7 @@ export interface RespostaPrescricao {
 }
 
 const ESTADOS_FINAIS = new Set(["assinado", "entregue", "dispensado", "cancelado"]);
-// aguardando_assinatura é passageiro com o A1 instalado; só para quando o MedicoAgent registrou que espera o médico.
+// aguardando_assinatura é passageiro com o A1 instalado; só para quando o diretório do médico registrou que espera o médico.
 const ESPERA_MAX_MS = 75_000;
 
 const SISTEMA = `Você é o PrescriberAgent do Apotheca. Recebe o pedido de um médico e prepara os documentos que ele pediu (receitas comuns e de controle especial, notificações, atestados, declarações, pedidos de exame, encaminhamentos, relatórios, laudos), para o médico assinar.
@@ -65,6 +67,7 @@ Seu trabalho é completar o que falta, pesquisando, sem perguntar ao médico o q
 - Limites: controle especial vai até 60 dias de tratamento por receita (antiepilépticos e antiparkinsonianos até 6 meses). Nunca divida um medicamento em mais de um item ou documento para passar do limite: monte até o limite e diga que o resto vai numa próxima receita.
 - CID: use cid quando o médico der o diagnóstico em palavras.
 - Dados públicos que faltarem: pesquisar_web.
+- Memória: memoria guarda o que já aconteceu em pedidos anteriores do médico (como ele costuma prescrever) e do paciente (o que foi pedido e emitido, decisões). Consulte quando o pedido não diz apresentação, quantidade ou posologia, ou quando fala de algo de antes ("o de sempre", "renovar"). O que o médico escreveu no pedido vale mais que a memória. Dose só entra se estiver também no historico ou no PatientAgent; a memória sozinha não basta para dose.
 
 Monte os documentos e chame conferir. Cada recusa diz o campo, a regra e onde buscar: resolva e confira de novo. Quando conferir não tiver recusas, chame emitir uma única vez com o mesmo conteúdo. O DoctorAgent confere e dá o ok antes de qualquer emissão.
 
@@ -185,7 +188,12 @@ export class PrescriberAgent extends Think<Env> {
     };
   }
 
-  getTools() { return this.ferramentas(); }
+  getTools() {
+    // Cada ferramenta vira um span "prescriber.<ferramenta>" no tracing.
+    return Object.fromEntries(Object.entries(this.ferramentas()).map(([nome, t]) => [nome, {
+      ...t, execute: (a: any, o: any) => rastrear(`prescriber.${nome}`, { ferramenta: nome }, () => (t as any).execute(a, o)),
+    }])) as ReturnType<PrescriberAgent["ferramentas"]>;
+  }
 
   private ferramentas() {
     const env = this.env;
@@ -199,6 +207,8 @@ export class PrescriberAgent extends Think<Env> {
           const r = await resolverPaciente(env, e.medico_id, limpo(a) as any);
           if ("candidatos" in r) return r;
           const d = r.dados;
+          const perfil = await perfilPaciente(env, e.medico_id, d);
+          if (perfil) await ag.ctx.storage.put("perfil_paciente", perfil);
           return limpo({ slug: d.externo_id, nome: d.nome, cpf: d.cpf ? "informado" : "faltando", nascimento: d.nascimento ?? "faltando", sexo: d.sexo, endereco: d.endereco ?? "faltando", email: d.email ? "informado" : "faltando" });
         },
       }),
@@ -210,8 +220,8 @@ export class PrescriberAgent extends Think<Env> {
           const r = await resolverPaciente(env, e.medico_id, limpo(a) as any);
           if ("candidatos" in r) return r;
           if (!r.dados.cpf) return { documentos: [], em_uso: [] };
-          const pa = await getAgentByName<Env, PacienteAgent>(env.PACIENTE, `${e.medico_id}:${digitos(r.dados.cpf)}`);
-          return caber({ documentos: await pa.historico(20), em_uso: await pa.medicamentosEmUso() });
+          const cpf = digitos(r.dados.cpf);
+          return caber({ documentos: await historico(env.DB, e.medico_id, cpf, 20), em_uso: await medicamentosEmUso(env.DB, e.medico_id, cpf) });
         },
       }),
       perguntar_patient_agent: tool({
@@ -261,6 +271,18 @@ export class PrescriberAgent extends Think<Env> {
           return caber({ paciente: c.paciente!.registro.nome, documentos: c.documentos, pronto: c.documentos.every((d) => !d.recusas?.length) });
         },
       }),
+      memoria: tool({
+        description: "O que o Apotheca já guardou de pedidos anteriores: do médico (como ele costuma prescrever: apresentação, quantidade, convenções) ou do paciente (o que foi pedido e emitido para ele, decisões). Pergunte com um tema curto. Para o paciente, passe slug, CPF ou nome.",
+        inputSchema: z.object({ de: z.enum(["medico", "paciente"]), tema: z.string().describe("Tema curto, ex.: 'agomelatina posologia', 'quantidade que costuma prescrever'."), slug: opt(z.string()), cpf: opt(z.string()), nome: opt(z.string()) }),
+        execute: async (a) => {
+          const e = await ag.entrada();
+          if (a.de === "medico") return lembrar(env, perfilMedico(e.medico_id), a.tema);
+          const r = await resolverPaciente(env, e.medico_id, limpo({ slug: a.slug, cpf: a.cpf, nome: a.nome }) as any);
+          if ("candidatos" in r) return r;
+          const perfil = await perfilPaciente(env, e.medico_id, r.dados);
+          return perfil ? lembrar(env, perfil, a.tema) : { resposta: "" };
+        },
+      }),
       emitir: tool({
         description: "Emite os documentos (mesmo conteúdo que passou no conferir sem recusas). Pede o ok do DoctorAgent, numera no SNCR quando é controlado, assina e entrega. Chame uma vez só.",
         inputSchema: montagem,
@@ -269,7 +291,7 @@ export class PrescriberAgent extends Think<Env> {
     };
   }
 
-  /** Emissão: regras primeiro, depois o ok do DoctorAgent, depois o MedicoAgent (certificado, SNCR, fluxo de emissão). */
+  /** Emissão: regras primeiro, depois o ok do DoctorAgent, depois o diretório do médico (certificado, SNCR, fluxo de emissão). */
   private async emitir(m: z.infer<typeof montagem>) {
     const e = await this.entrada();
     const ja = await this.ctx.storage.get<{ pedido_id: string }>("emitido");
@@ -290,8 +312,7 @@ export class PrescriberAgent extends Think<Env> {
     });
     if (!ok.ok) return { emitido: false, doctor_agent: ok.motivo ?? "O DoctorAgent não deu o ok." };
     await this.ctx.storage.put("ok_doctor", { em: new Date().toISOString(), id: ok.id ?? null });
-    const medico = await getAgentByName<Env, MedicoAgent>(this.env.MEDICO, e.medico_id);
-    const r = await medico.pedido({
+    const r = await diretorio(this.env, e.medico_id, (p) => this.ctx.waitUntil(p)).pedido({
       texto: e.texto, origem: e.origem === "mcp" || e.origem === "a2a" ? e.origem : "rpc", chave: e.chave,
       paciente: c.paciente!.dados as any, estruturado: c.est!,
     });
@@ -301,6 +322,26 @@ export class PrescriberAgent extends Think<Env> {
 
   /** A chamada única: recebe o pedido e devolve a receita (ou o que falta). */
   async prescrever(e: EntradaPrescricao): Promise<RespostaPrescricao> {
+    return rastrear("apotheca.prescrever", { medico_id: e.medico_id, origem: e.origem, simulacao: !!e.simular }, async () => {
+      const r = await this.prescreverSemRastreio(e);
+      marcar({ estado: r.estado, documentos: r.documentos.length });
+      if (!e.simular && !(await this.ctx.storage.get("memoria_guardada"))) this.ctx.waitUntil(this.guardarNaMemoria(e, r));
+      return r;
+    });
+  }
+
+  /** Guarda o pedido e o resultado na memória do médico e do paciente. */
+  private async guardarNaMemoria(e: EntradaPrescricao, r: RespostaPrescricao) {
+    if (r.estado === "em_andamento") return;
+    const perfis = [perfilMedico(e.medico_id)];
+    const pac = await this.ctx.storage.get<string>("perfil_paciente");
+    if (pac) perfis.push(pac);
+    const docs = r.documentos.map((d) => `${d.nome} (${d.estado}): ${d.linhas.join("; ")}`).join("\n");
+    await guardarPedido(this.env, perfis, e.chave, e.texto, `${r.mensagem}${docs ? `\nDocumentos:\n${docs}` : ""}`);
+    await this.ctx.storage.put("memoria_guardada", true);
+  }
+
+  private async prescreverSemRastreio(e: EntradaPrescricao): Promise<RespostaPrescricao> {
     const salvo = await this.ctx.storage.get<RespostaPrescricao>("resposta");
     if (salvo?.pedido_id) return this.situacao(salvo.pedido_id, salvo.mensagem, false);
     await this.ctx.storage.put("entrada", e);
@@ -351,14 +392,14 @@ export class PrescriberAgent extends Think<Env> {
       const pronto = docs.length > 0 && docs.every((d) => ESTADOS_FINAIS.has(d.estado));
       let parado = docs.some((d) => d.estado === "aguardando_numeracao" || d.recusas.length);
       if (!parado && docs.some((d) => d.estado === "aguardando_assinatura")) {
-        const est = await (await getAgentByName<Env, MedicoAgent>(this.env.MEDICO, (await this.entrada()).medico_id)).estado();
+        const est = await diretorio(this.env, (await this.entrada()).medico_id).estado();
         parado = est.esperando.assinatura > 0;
       }
       if (pronto || parado || Date.now() >= fim) {
         const pendencias: RespostaPrescricao["pendencias"] = [];
         if (docs.some((d) => d.estado === "aguardando_numeracao")) pendencias.push({ precisa: "sncr", url: await linkEntrarSncr(this.env, (await this.entrada()).medico_id) });
         if (docs.some((d) => d.estado === "aguardando_assinatura")) {
-          const url = await (await getAgentByName<Env, MedicoAgent>(this.env.MEDICO, (await this.entrada()).medico_id)).abrirSessaoAssinatura();
+          const url = await diretorio(this.env, (await this.entrada()).medico_id).abrirSessaoAssinatura();
           if (url) pendencias.push({ precisa: "assinatura", url });
         }
         const estado: RespostaPrescricao["estado"] = pronto ? "emitido" : pendencias.length ? "aguardando" : docs.some((d) => d.recusas.length) ? "pendente" : "em_andamento";

@@ -1,8 +1,8 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { getAgentByName } from "agents";
 import type { Env } from "../env";
-import type { MedicoAgent, Pendencia } from "../agentes/medico";
+import { diretorio, type Pendencia } from "../diretorio";
+import { rastrear } from "../rastreio";
 import { CONTROLADOS, type Registro } from "../dominio/tipos";
 import { gravarRecusas, gravarRegistro, mudarEstado, obterDocumento } from "../dados/documentos";
 import { registrarEvento, sha256Hex } from "../dados/eventos";
@@ -25,9 +25,12 @@ const deb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
   async run(ev: WorkflowEvent<Params>, step: WorkflowStep) {
     const { documento_id, medico_id } = ev.payload;
-    const medico = () => getAgentByName<Env, MedicoAgent>(this.env.MEDICO, medico_id);
+    const medico = async () => diretorio(this.env, medico_id, (p) => this.ctx.waitUntil(p));
+    // Cada passo vira um span "emissao.<passo>" no tracing, com o documento e o médico.
+    const passo: WorkflowStep["do"] = ((nome: string, fn: () => Promise<any>) =>
+      step.do(nome, () => rastrear(`emissao.${nome.replace(/-\d+$/, "")}`, { documento_id, medico_id, passo: nome }, fn))) as any;
 
-    const tipo = await step.do("validar", async () => {
+    const tipo = await passo("validar", async () => {
       const d = await obterDocumento(this.env.DB, documento_id);
       if (!d) throw new NonRetryableError("documento não encontrado");
       if (d.medico_id !== medico_id) throw new NonRetryableError("documento de outro médico");
@@ -40,7 +43,7 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
 
     if (CONTROLADOS.includes(tipo)) {
       for (let tentativa = 0; ; tentativa++) {
-        const r = await step.do(`numerar-${tentativa}`, async () => {
+        const r = await passo(`numerar-${tentativa}`, async () => {
           const d = (await obterDocumento(this.env.DB, documento_id))!;
           if (d.numero_sncr) return { numero: d.numero_sncr };
           const bruto = await (await medico()).reservarNumero(documento_id, tipo);
@@ -62,7 +65,7 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
       }
     }
 
-    const preparado = await step.do("montar", async () => {
+    const preparado = await passo("montar", async () => {
       const d = (await obterDocumento(this.env.DB, documento_id))!;
       const reg = JSON.parse(d.registro_json) as Registro;
       const modelo = TIPOS_MODELO_ANVISA.includes(reg.tipo) ? await this.env.DOCS.get(chaveModelo(reg.tipo)) : null;
@@ -77,7 +80,7 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
 
     let cms = "";
     for (let tentativa = 0; ; tentativa++) {
-      const r = await step.do(`assinar-${tentativa}`, async () => {
+      const r = await passo(`assinar-${tentativa}`, async () => {
         const bruto = await (await medico()).assinar(documento_id, preparado.hashBase64, preparado.modo ?? "");
         const res: Pendencia | { cms: string } = pendente(bruto) ? { precisa: bruto.precisa, url: bruto.url } : { cms: (bruto as { cms: string }).cms };
         if (pendente(res) && res.url && tentativa === 0) await avisarMedico(this.env, medico_id, "assinatura", res.url).catch(() => false);
@@ -88,7 +91,7 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
       try { await step.waitForEvent(`esperar-assinatura-${tentativa}`, { type: "assinatura", timeout: ESPERA }); } catch { /* prazo de espera vencido: tenta de novo */ }
     }
 
-    await step.do("registrar", async () => {
+    await passo("registrar", async () => {
       const obj = await this.env.DOCS.get(preparado.chave);
       if (!obj) throw new Error("PDF preparado sumiu");
       const final = embutirAssinatura({ pdf: new Uint8Array(await obj.arrayBuffer()), byteRange: preparado.byteRange as [number, number, number, number], hashBase64: preparado.hashBase64 }, cms);
@@ -105,7 +108,7 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
       return chave;
     });
 
-    await step.do("entregar", async () => {
+    await passo("entregar", async () => {
       const r = await enviarAoPaciente(this.env, documento_id);
       await this.env.DB.prepare("INSERT INTO entregas (id, documento_id, canal, destino, resultado) VALUES (?,?,?,?,?)")
         .bind(`ent_${crypto.randomUUID().replace(/-/g, "")}`, documento_id, r.canal, r.destino ?? null, r.resultado).run();
