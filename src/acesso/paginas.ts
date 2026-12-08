@@ -69,3 +69,34 @@ export async function autorizar(request: Request, env: Env & { OAUTH_PROVIDER: a
   const h = new Headers(ok.headers); h.set("location", redirectTo);
   return new Response(null, { status: 302, headers: h });
 }
+
+const FORM_CERT = (erro = "") => `<h1>Certificado A1</h1>
+<p>Envie o arquivo do seu certificado (.pfx ou .p12) e digite a senha dele. A senha serve só para abrir o arquivo agora e não fica guardada. Com o certificado instalado, os documentos são assinados assim que ficam prontos.</p>
+${erro ? `<p class="erro">${esc(erro)}</p>` : ""}
+<form method="post" enctype="multipart/form-data">
+<label>Conselho</label><select name="conselho"><option>CRM</option><option>CRO</option></select>
+<label>UF</label><select name="uf">${UFS.map((u) => `<option${u === "SP" ? " selected" : ""}>${u}</option>`).join("")}</select>
+<label>Número</label><input name="numero" inputmode="numeric" required>
+<label>Chave de acesso</label><input name="chave" type="password" autocomplete="current-password" required>
+<label>Arquivo do certificado</label><input name="arquivo" type="file" accept=".pfx,.p12,application/x-pkcs12" required>
+<label>Senha do certificado</label><input name="senha" type="password" autocomplete="off" required>
+<button>Instalar certificado</button></form>`;
+
+/** /certificado: o médico instala o próprio A1. Arquivo e senha vão direto do navegador dele para cá. */
+export async function certificado(request: Request, env: Env) {
+  if (request.method !== "POST") return pagina("Certificado A1", FORM_CERT());
+  const f = await request.formData();
+  const medico_id = idMedico(String(f.get("conselho")), String(f.get("uf")), String(f.get("numero")));
+  if (!(await conferirChave(env.DB, medico_id, String(f.get("chave"))))) return pagina("Certificado A1", FORM_CERT("Registro ou chave de acesso incorretos."), undefined, 403);
+  const arquivo = f.get("arquivo") as unknown as File | null;
+  if (!arquivo || typeof arquivo === "string" || !arquivo.size || arquivo.size > 64 * 1024) return pagina("Certificado A1", FORM_CERT("Envie o arquivo .pfx ou .p12 do certificado."), undefined, 400);
+  const bytes = new Uint8Array(await arquivo.arrayBuffer());
+  let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  try {
+    const t = await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, medico_id)).instalarA1(btoa(s), String(f.get("senha") ?? ""));
+    const ate = new Date(t.valido_ate).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    return pagina("Certificado A1", `<h1>Certificado instalado</h1><p>${esc(t.nome)} — ${esc(t.tipo)}${t.cnpj ? ` da empresa de CNPJ ${esc(t.cnpj.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5"))}` : ""}, emitido por ${esc(t.emissor)}, válido até ${esc(ate)}.</p><p>Pode fechar esta página.</p>`);
+  } catch (e) {
+    return pagina("Certificado A1", FORM_CERT(e instanceof Error ? e.message : String(e)), undefined, 400);
+  }
+}

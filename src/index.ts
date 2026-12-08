@@ -2,7 +2,7 @@ import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "./env";
 import { mcpHandler } from "./acesso/mcp";
 import { a2a, cartaoAgente } from "./acesso/a2a";
-import { autorizar, retornoAssinatura, retornoSncr } from "./acesso/paginas";
+import { autorizar, certificado, retornoAssinatura, retornoSncr } from "./acesso/paginas";
 import { verificacao } from "./entrega";
 
 export { MedicoAgent } from "./agentes/medico";
@@ -29,6 +29,7 @@ const site = {
     if (p === "/.well-known/agent-card.json" || p === "/.well-known/agent.json") return Response.json(cartaoAgente(env), { headers: { "access-control-allow-origin": "*" } });
     if (p === "/authorize") return autorizar(request, env);
     if (p === "/autorizar") return retornoAssinatura(env, url);
+    if (p === "/certificado") return certificado(request, env);
     const sncr = /^\/entrar\/sncr\/([^/]+)\/([0-9a-f-]{36})$/.exec(p);
     if (sncr) return retornoSncr(env, decodeURIComponent(sncr[1]), sncr[2], url);
     const d = /^\/d\/([A-Z0-9]{6,16})$/i.exec(p);
