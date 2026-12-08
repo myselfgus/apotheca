@@ -36,6 +36,7 @@ const soData = (iso: string) => new Date(iso.length === 10 ? iso + "T12:00:00-03
 const endereco = (e?: Registro["paciente"]["endereco"]) => e ? [e.logradouro && `${e.logradouro}, ${e.numero}`, e.complemento, e.bairro, e.cidade && `${e.cidade}/${e.uf}`, e.cep && `CEP ${e.cep}`].filter(Boolean).join(" · ") : "";
 const mascaraCpf = (c?: string) => c ? c.replace(/\D/g, "").replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : "";
 const PROFISSAO: Record<string, string> = { CRM: "Médico", CRO: "Cirurgião-dentista", CRMV: "Médico-veterinário", COREN: "Enfermeiro" };
+const PROFISSAO_F: Record<string, string> = { CRM: "Médica", CRO: "Cirurgiã-dentista", CRMV: "Médica-veterinária", COREN: "Enfermeira" };
 const de64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 /** Taça de Hígia do Apotheca (viewBox 6.3 2.4 11.4 18.3), em traço. */
@@ -154,7 +155,7 @@ function cabecalho(e: Escritor, r: Registro) {
   e.escrever("Apotheca", xTexto, yNome, f.nome, tamA, TINTA, esp);
   const yFio = yNome - 12;
   fio(e.pagina, yFio);
-  const prof = [PROFISSAO[p.conselho] ?? "", p.especialidade ?? ""].filter(Boolean).join(" · ");
+  const prof = [(/^dra\.?$/i.test(p.tratamento ?? "") ? PROFISSAO_F : PROFISSAO)[p.conselho] ?? "", p.especialidade ?? ""].filter(Boolean).join(" · ");
   let y = yFio - 17;
   if (prof) { e.escrever(prof, dir - e.larguraEspacada(prof, f.rotulo, 12, 0.01), y, f.rotulo, 12, APAGADA, 0.01); y -= 15; }
   const reg = `${p.conselho} ${p.numero}/${p.uf}${p.rqe ? ` · RQE ${p.rqe}` : ""}`;

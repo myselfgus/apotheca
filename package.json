@@ -37,5 +37,8 @@
     "typescript": "^7.0.2",
     "vitest": "^4.1.0",
     "wrangler": "^4.171.1"
-  }
+  },
+  "license": "UNLICENSED",
+  "description": "Apotheca — documentos médicos emitidos por agentes",
+  "homepage": "https://apotheca.voither.com"
 }

@@ -1,0 +1,551 @@
+<p align="center">
+  <img src="docs/marca/apotheca-banner.svg" alt="Apotheca" width="100%">
+</p>
+
+<p align="center">
+  <img alt="Em produção" src="https://img.shields.io/badge/status-em%20produ%C3%A7%C3%A3o-875806?style=flat-square">
+  <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare-Workers%20%C2%B7%20Agents%20SDK-6b4505?style=flat-square">
+  <img alt="ICP-Brasil" src="https://img.shields.io/badge/assinatura-ICP--Brasil-875806?style=flat-square">
+  <img alt="SNCR Anvisa" src="https://img.shields.io/badge/numera%C3%A7%C3%A3o-SNCR%20%C2%B7%20Anvisa-6b4505?style=flat-square">
+  <img alt="Todos os direitos reservados" src="https://img.shields.io/badge/licen%C3%A7a-todos%20os%20direitos%20reservados-0a0a0a?style=flat-square">
+</p>
+
+<p align="center">
+  <a href="https://apotheca.voither.com">apotheca.voither.com</a> ·
+  <a href="#licença-e-uso">Licença e uso</a>
+</p>
+
+---
+
+O **Apotheca** emite documentos médicos a partir do pedido do médico, do jeito que ele fala: *"sertralina 50 mg, um de manhã, 60 dias, para a Maria"*. O sistema completa o que falta com o cadastro do paciente, o catálogo de medicamentos e as receitas anteriores. Depois confere tudo pelas normas brasileiras, pede a numeração da Anvisa quando o medicamento é controlado, monta o PDF, assina com o certificado ICP-Brasil do médico, entrega ao paciente e registra cada passo.
+
+Não há tela de preenchimento. O médico pede numa conversa, por voz ou por outro agente, e recebe os documentos prontos, com link e código de acesso.
+
+> [!IMPORTANT]
+> Este repositório é público **só para leitura**. O código não é de uso livre: não pode ser copiado, adaptado, integrado em outro sistema nem redistribuído. Contribuições não são aceitas. Veja [Licença e uso](#licença-e-uso).
+
+## Sumário
+
+- [O que o Apotheca emite](#o-que-o-apotheca-emite)
+- [Como um pedido vira documento](#como-um-pedido-vira-documento)
+- [Arquitetura](#arquitetura)
+- [Agentes](#agentes)
+- [Emissão: o workflow](#emissão-o-workflow)
+- [Ciclo de vida de um documento](#ciclo-de-vida-de-um-documento)
+- [Regras conferidas antes de emitir](#regras-conferidas-antes-de-emitir)
+- [Numeração SNCR (Anvisa)](#numeração-sncr-anvisa)
+- [Assinatura digital](#assinatura-digital)
+- [O documento](#o-documento)
+- [Verificação pública](#verificação-pública)
+- [Pontos de acesso](#pontos-de-acesso)
+- [Dados](#dados)
+- [Segurança e privacidade](#segurança-e-privacidade)
+- [Identidade visual](#identidade-visual)
+- [Tecnologia](#tecnologia)
+- [Estrutura do repositório](#estrutura-do-repositório)
+- [Normas de referência](#normas-de-referência)
+- [Licença e uso](#licença-e-uso)
+
+## O que o Apotheca emite
+
+Todos os documentos de uma consulta, incluindo os de controle especial.
+
+| Documento | Numeração SNCR | Layout | Assinatura |
+|---|:---:|---|---|
+| Notificação de Receita A (amarela) | sim | modelo eletrônico oficial da Anvisa | qualificada ICP-Brasil |
+| Notificação de Receita B (azul) | sim | modelo eletrônico oficial da Anvisa | qualificada ICP-Brasil |
+| Notificação de Receita B2 | sim | modelo eletrônico oficial da Anvisa | qualificada ICP-Brasil |
+| Notificação de Receita de Retinoides | sim | Apotheca, sem marca | qualificada ICP-Brasil |
+| Notificação de Receita de Talidomida | sim | Apotheca, sem marca | qualificada ICP-Brasil |
+| Receita de Controle Especial | sim | modelo eletrônico oficial da Anvisa | qualificada ICP-Brasil |
+| Receita sujeita à retenção (antimicrobianos) | — | Apotheca | qualificada ICP-Brasil |
+| Termo de responsabilidade (retinoides, talidomida) | — | Apotheca | qualificada ICP-Brasil |
+| Receita | — | Apotheca | qualificada ICP-Brasil |
+| Atestado médico, de acompanhamento e de saúde | — | Apotheca | qualificada ICP-Brasil |
+| Declaração de comparecimento | — | Apotheca | qualificada ICP-Brasil |
+| Solicitação de exames | — | Apotheca | qualificada ICP-Brasil |
+| Encaminhamento | — | Apotheca | qualificada ICP-Brasil |
+| Relatório circunstanciado e especializado, laudo, parecer | — | Apotheca | qualificada ICP-Brasil |
+
+Notificações e Receitas de Controle Especial levam **um medicamento por documento**, cada um com o seu número SNCR. Um pedido com três controlados vira três documentos.
+
+## Como um pedido vira documento
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor M as Médico
+    participant C as Canal (conversa, MCP, A2A, DoctorAgent)
+    participant P as PrescriberAgent
+    participant D as DoctorAgent
+    participant W as Workflow de emissão
+    participant S as SNCR (Anvisa)
+    participant A as Certificado ICP-Brasil
+    actor Pa as Paciente
+
+    M->>C: "Agoxom, caixa de 28, à noite, para Gustavo"
+    C->>P: prescrever(texto, paciente)
+    P->>P: cadastro do paciente, catálogo, receitas anteriores
+    P->>P: monta e confere pelas regras
+    P->>D: conferirPrescricao(documentos)
+    D-->>P: ok (registrado na memória do médico)
+    P->>W: emitir
+    W->>S: número SNCR (controlados)
+    S-->>W: número do estoque do médico
+    W->>W: PDF no modelo do tipo
+    W->>A: hash do PDF para assinar
+    A-->>W: assinatura CMS
+    W->>W: PDF assinado (PAdES) e registro
+    W->>Pa: e-mail com link e código de acesso
+    W->>W: cópia na pasta do paciente
+    P-->>C: documentos, links, códigos
+    C-->>M: "Emitido e assinado"
+```
+
+Se faltar algo que só o médico pode dar, a resposta diz exatamente o quê (campo, regra e onde buscar) e nada é emitido.
+
+## Arquitetura
+
+O Apotheca é um Worker na Cloudflare, com agentes em Durable Objects, um Workflow durável para a emissão e os dados em D1, R2 e KV.
+
+```mermaid
+flowchart LR
+    subgraph Entradas
+        MCP["MCP<br/>/mcp · OAuth"]
+        A2A["A2A<br/>/a2a · agent card"]
+        RPC["RPC entre Workers<br/>ApothecaRpc"]
+        WEB["Páginas<br/>/d · /sncr · /certificado"]
+    end
+
+    subgraph Apotheca["Worker apotheca"]
+        OP["operações"]
+        PR["PrescriberAgent<br/>(Think)"]
+        ME["MedicoAgent"]
+        PA["PacienteAgent"]
+        WF[["EmissaoWorkflow"]]
+        VA["validador"]
+        RE["render PDF"]
+        AS["assinatura PAdES"]
+        EN["entrega"]
+    end
+
+    subgraph Dados
+        DB[("D1 apotheca")]
+        CT[("D1 clinical-terminology")]
+        R2[("R2 apotheca-docs")]
+        KV[("KV")]
+        SS["Secrets Store"]
+    end
+
+    subgraph Ecossistema
+        DOC["dr-doctor<br/>DoctorAgent"]
+        WSK["wsk<br/>PatientAgent"]
+        CLI["dr-clientes<br/>cadastro"]
+        TNT["TNT<br/>pesquisa na internet"]
+    end
+
+    subgraph Externos
+        SNCR["SNCR · Anvisa"]
+        GOV["gov.br"]
+        PSC["PSC ICP-Brasil<br/>(nuvem)"]
+        MAIL["Cloudflare Email"]
+        AI["Workers AI"]
+    end
+
+    MCP --> OP
+    A2A --> OP
+    RPC --> OP
+    OP --> PR
+    PR --> VA
+    PR --> DOC
+    PR --> WSK
+    PR --> TNT
+    PR --> CT
+    PR --> AI
+    PR --> ME
+    ME --> WF
+    WF --> VA
+    WF --> ME
+    ME --> SNCR
+    WEB --> ME
+    SNCR -. login .- GOV
+    ME --> PSC
+    WF --> RE
+    WF --> AS
+    WF --> EN
+    EN --> MAIL
+    EN --> WSK
+    OP --> CLI
+    WF --> DB
+    WF --> R2
+    ME --> SS
+    OP --> DB
+    MCP --> KV
+```
+
+## Agentes
+
+| Agente | Onde vive | O que faz |
+|---|---|---|
+| **PrescriberAgent** | Durable Object, uma instância por pedido | Recebe o pedido em texto livre e o transforma em documentos. Lê o cadastro do paciente, o catálogo, a terminologia clínica e as receitas anteriores; pesquisa na internet quando precisa; monta, confere e emite. Construído sobre o Think (Agents SDK) com o modelo DeepSeek V4.1 Flash no Workers AI. |
+| **MedicoAgent** | Durable Object, uma instância por médico | Guarda o que é do médico: certificado, autorização de assinatura, estoque de numeração SNCR, pendências. Pede números à Anvisa, assina e avisa quando falta algo. |
+| **PacienteAgent** | Durable Object, uma instância por médico e paciente | Histórico de pedidos do paciente com aquele médico. |
+| **DoctorAgent** | Worker `dr-doctor` | Confere a prescrição e dá o ok antes de cada emissão; registra a conferência na memória do médico. |
+| **PatientAgent** | Worker `wsk` | Dono da pasta do paciente; fornece os dados para a receita e recebe o PDF assinado em `arquivos/`. |
+
+Quem decide se um documento está conforme é o código do validador, não um modelo de IA. O modelo interpreta o pedido e escolhe entre apresentações parecidas; a regra é sempre determinística. Quando sobram opções realmente diferentes no catálogo, a escolha passa pelo Clef (modelo de decisão da Cloudflare), com resposta de formato fixo.
+
+## Emissão: o workflow
+
+Cada documento corre num **Workflow** durável da Cloudflare (`apotheca-emissao`). Os passos sobrevivem a reinícios, e a espera pela Anvisa ou pela autorização de assinatura não segura nenhum processo aberto.
+
+```mermaid
+flowchart TD
+    V["validar<br/>regras do tipo"] --> C{controlado?}
+    C -- sim --> N["numerar<br/>reserva número SNCR do estoque"]
+    N -- sem estoque --> EN(["espera evento 'sncr'<br/>médico entra no gov.br"])
+    EN --> N
+    C -- não --> M
+    N --> M["montar<br/>PDF no modelo do tipo,<br/>preparado para assinatura"]
+    M --> A["assinar<br/>hash SHA-256 ao certificado"]
+    A -- sem autorização --> EA(["espera evento 'assinatura'<br/>médico autoriza no app"])
+    EA --> A
+    A --> R["registrar<br/>PAdES embutido, R2, número usado"]
+    R --> E["entregar<br/>e-mail, pasta do paciente, RNDS"]
+```
+
+## Ciclo de vida de um documento
+
+As transições são fixas no código (`src/dominio/estados.ts`). Qualquer outra é recusada.
+
+```mermaid
+stateDiagram-v2
+    [*] --> rascunho
+    rascunho --> validado
+    validado --> aguardando_numeracao
+    validado --> numerado
+    validado --> aguardando_assinatura
+    aguardando_numeracao --> numerado
+    numerado --> aguardando_assinatura
+    aguardando_assinatura --> assinado
+    assinado --> entregue
+    assinado --> cancelado
+    entregue --> dispensado
+    entregue --> cancelado
+    entregue --> substituido
+    dispensado --> [*]
+    cancelado --> [*]
+    substituido --> [*]
+```
+
+Cada mudança de estado gera um evento numa tabela **só de acréscimo**: gatilhos do banco impedem alterar ou apagar, e cada evento leva o hash do anterior, formando uma cadeia verificável.
+
+## Regras conferidas antes de emitir
+
+Recusas sempre dizem o campo, a regra e onde buscar a informação (`paciente`, `medico`, `catalogo`, `receita_anterior` ou `pedido`).
+
+| Regra | Fundamento |
+|---|---|
+| Nome, conselho, número, UF e endereço do médico | CFM 2.299/2021, art. 3 |
+| Nome e documento do paciente (CPF com dígito verificador válido, ou CNS); data e hora | CFM 2.299/2021, art. 3 |
+| Numeração vinculada ao CPF do prescritor | RDC 1.000/2025 |
+| Medicamento com nome, concentração e forma; posologia; quantidade | CFM 2.381/2024 |
+| Substância da lista exige o tipo de receita da lista (A1–A3 → NRA, B1 → NRB, B2 → NRB2, C1, C4 e C5 → RCE, C2 → retinoides, C3 → talidomida) | Portaria SVS/MS 344/1998 |
+| Duração máxima: NRA 30 dias, NRB 60, NRB2 30, retinoides 30, talidomida 30, RCE 60 | Portaria SVS/MS 344/1998 |
+| RCE de antiepilépticos (ATC N03) e antiparkinsonianos (N04) até 6 meses | Portaria SVS/MS 344/1998 |
+| O mesmo medicamento não aparece duas vezes no documento | evita somar durações acima do limite |
+| Anabolizante (lista C5) traz o CID | Lei 9.965/2000, art. 1º |
+| Notificação: um medicamento; endereço completo do paciente; número SNCR | Portaria 344/1998; RDC 1.000/2025 |
+| Receita de Controle Especial: endereço do paciente | Portaria 344/1998 |
+| Receita de retenção: idade e sexo do paciente | RDC 471/2021, art. 6 |
+| Retinoides e talidomida: sexo do paciente (define o termo) | RDC 11/2011 e regulamentação dos retinoides |
+
+A dose vem sempre do médico ou de uma prescrição anterior do mesmo paciente, nunca da bula.
+
+## Numeração SNCR (Anvisa)
+
+A numeração de receituários controlados vem do **Sistema Nacional de Controle de Receituários** da Anvisa, em produção, no CPF do médico.
+
+```mermaid
+sequenceDiagram
+    actor M as Médico
+    participant DA as Página do DoctorAgent
+    participant AP as Apotheca
+    participant SN as SNCR (Anvisa)
+    participant GB as gov.br
+
+    M->>DA: "Entrar com gov.br e trazer números"
+    DA->>AP: /sncr/entrar (link assinado)
+    AP->>SN: /auth/login?client_url=apotheca.drgustavo.med.br
+    SN->>GB: login
+    M->>GB: conta gov.br de sempre
+    GB-->>SN: autorizado
+    SN-->>AP: session_id (uso único)
+    AP->>SN: /auth/token
+    SN-->>AP: access_token (cerca de 5 min)
+    AP->>SN: RCE e RET (1.000 por pedido) · NR (10 a 50, dentro da cota da VISA)
+    SN-->>AP: faixas e saldos
+    AP->>AP: estoque no D1, pronto para as próximas emissões
+    AP-->>DA: estoque atualizado
+```
+
+- O SNCR não oferece conexão permanente: o acesso dura poucos minutos e não tem renovação. Por isso cada entrada traz o **maior lote possível**, que serve para muitas emissões.
+- O estoque fica na tabela `numeracoes`, com estados `livre`, `reservado`, `usado` e `inutilizado`. Um número nunca é usado duas vezes (`UNIQUE (tipo, numero)`).
+- Quando o estoque de um tipo fica baixo, o médico recebe um e-mail por dia com o botão para entrar de novo.
+- Um documento sem número espera o evento `sncr` no workflow e continua sozinho quando o estoque chega.
+- O endereço de retorno do login precisa terminar em `.br`, como a Anvisa exige.
+
+## Assinatura digital
+
+Todo documento sai com **assinatura qualificada ICP-Brasil** do médico, no padrão **PAdES** (assinatura embutida no PDF, validável no [validar.iti.gov.br](https://validar.iti.gov.br)).
+
+| Forma | Como funciona |
+|---|---|
+| Certificado A1 | O médico envia o arquivo `.pfx` ou `.p12` e a senha em `/certificado`. A senha serve só para abrir o arquivo naquele momento e não é guardada. A chave privada fica cifrada (AES-GCM) no estado do MedicoAgent. |
+| Certificado em nuvem (PSC) | OAuth 2 com PKCE (S256) no prestador de serviço de confiança (IN ITI 07/2019). O médico autoriza uma sessão de assinatura no app do certificado; o Apotheca envia só o hash do PDF. |
+
+O PDF leva os metadados do ITI para documento de saúde: tipo do documento (`2.16.76.1.12.1.1` prescrição, `.2` atestado, `.3` solicitação de exame, `.11` relatório), CRM e UF do médico, CPF do paciente e CNES quando houver. O registro estruturado do documento vai anexado ao PDF (`registro.json`).
+
+## O documento
+
+Controlados usam o **modelo eletrônico oficial publicado pela Anvisa**, sem nenhuma alteração de layout, cor ou estrutura: o PDF da Anvisa é o fundo e os dados entram nos campos. Os demais documentos usam o layout do Apotheca.
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/exemplos/receita.png" alt="Receita no layout do Apotheca" width="100%"><br><sub>Receita · layout do Apotheca</sub></td>
+    <td align="center" width="50%"><img src="docs/exemplos/receita-controle-especial.png" alt="Receita de Controle Especial no modelo oficial da Anvisa" width="100%"><br><sub>Receita de Controle Especial · modelo oficial da Anvisa</sub></td>
+  </tr>
+</table>
+
+<sub>Exemplos com dados fictícios.</sub>
+
+Todo documento tem:
+
+- **QR code** que abre a página de verificação do documento;
+- **código de acesso** de seis dígitos, para a farmácia ou o paciente;
+- **data e hora** de emissão no horário de Brasília;
+- número SNCR, quando controlado, com instrução para registrar a dispensação em sncr.anvisa.gov.br.
+
+## Verificação pública
+
+`https://apotheca.voither.com/d/<código>/<acesso>` mostra a validação do documento e o PDF assinado. A verificação confere a integridade do PDF, a assinatura e a cadeia do certificado até a raiz da ICP-Brasil. O mesmo QR pode ser lido no validar.iti.gov.br.
+
+O paciente recebe por e-mail o link, o código de acesso e o PDF; uma cópia vai para a pasta dele.
+
+## Pontos de acesso
+
+| Ponto | Endereço | Para quê |
+|---|---|---|
+| MCP | `https://apotheca.voither.com/mcp` | Ferramentas `prescrever` e `cancelar` para assistentes de IA. Autorização OAuth. O resultado de `prescrever` aparece como **MCP App**: o documento emitido é mostrado dentro da conversa. |
+| A2A | `https://apotheca.voither.com/a2a` | Protocolo Agent2Agent. Cartão do agente em `/.well-known/agent-card.json`, habilidade `prescrever`. |
+| RPC | entrypoint `ApothecaRpc` | Chamada direta entre Workers do mesmo ecossistema: `prescrever`, `pedido`, `previa`, `documento`, `cancelar`, `paciente`, `numeracao`, `sncr`, `sessao`, `cadastrarMedico`. |
+| Verificação | `/d/<código>/<acesso>` | Página pública do documento. |
+| SNCR | `/sncr`, `/sncr/entrar` | Situação da numeração e entrada pelo gov.br (links assinados, válidos por 30 dias). |
+| Certificado | `/certificado` | Instalação do A1 pelo médico. |
+
+Pedidos são **idempotentes**: repetir com a mesma chave devolve o que já foi emitido, sem emitir de novo.
+
+## Dados
+
+### D1 `apotheca`
+
+```mermaid
+erDiagram
+    medicos ||--o{ pacientes : atende
+    medicos ||--o{ pedidos : faz
+    medicos ||--o{ documentos : assina
+    medicos ||--o{ numeracoes : "estoque SNCR"
+    pacientes ||--o{ pedidos : para
+    pacientes ||--o{ documentos : recebe
+    pedidos ||--o{ documentos : gera
+    documentos ||--o{ documento_itens : contém
+    documentos ||--o{ eventos : registra
+    documentos ||--o{ entregas : "é entregue"
+    documentos ||--o| numeracoes : usa
+    documentos ||--o| documentos : substitui
+
+    medicos {
+        text id PK "CRM-SP-123456"
+        text cpf UK
+        text nome
+        text conselho
+        text uf
+        text numero
+        text rqe
+        text especialidade
+        text tratamento "Dr., Dra."
+        text locais_json
+    }
+    pacientes {
+        text id PK
+        text medico_id FK
+        text cpf
+        text cns
+        text nome
+        text nascimento
+        text sexo
+        text endereco_json
+        text externo_id "slug no cadastro de origem"
+    }
+    pedidos {
+        text id PK
+        text origem "voz, chat, mcp, a2a, rpc"
+        text texto
+        text chave_idempotencia UK
+        text estruturado_json
+    }
+    documentos {
+        text id PK
+        text codigo UK "código público"
+        text tipo
+        text estado
+        text numero_sncr UK
+        text registro_json
+        text pdf_key
+        text substitui_id FK
+    }
+    documento_itens {
+        text descricao
+        text lista_344
+        text dose
+        text frequencia
+        int duracao_dias
+        text quantidade
+    }
+    numeracoes {
+        text tipo
+        text numero
+        text estado "livre, reservado, usado, inutilizado"
+    }
+    eventos {
+        int id PK
+        text quem
+        text tipo
+        text dados_json
+        text hash_anterior
+        text hash
+    }
+    entregas {
+        text canal
+        text destino
+        text resultado
+    }
+```
+
+### Outros armazenamentos
+
+| Onde | O quê |
+|---|---|
+| D1 `clinical-terminology` | Catálogo: apresentações, ingredientes, lista da Portaria 344, ATC, CID-10. Só leitura. |
+| R2 `apotheca-docs` | `docs/<médico>/<documento>.pdf` (PDF assinado), `pre/` (PDF aguardando assinatura, apagado depois), `modelos/anvisa/` (modelos oficiais). |
+| Durable Objects | Estado dos agentes: certificado e autorizações cifrados, estoque e pendências do médico, histórico do pedido. |
+| KV | Sessões OAuth do MCP e do A2A, avisos e situação do SNCR. |
+| Secrets Store | Chave de cifra dos dados sensíveis guardados pelos agentes. |
+
+## Segurança e privacidade
+
+- Credenciais e tokens nunca entram em prompt de modelo de IA.
+- A senha do certificado A1 não é guardada; a senha do gov.br nunca passa pelo Apotheca.
+- Chave privada, tokens do SNCR e do PSC ficam cifrados com AES-GCM, com chave no Secrets Store.
+- O modelo de IA não decide conformidade nem assina: regras são código, assinatura exige o certificado do médico.
+- Nada é emitido sem o pedido do médico e o ok do DoctorAgent.
+- Registro de eventos só de acréscimo, encadeado por hash.
+- Página pública mostra o documento só com código **e** código de acesso.
+- Rotas internas de teste só existem com a chave do Worker e nunca emitem nada.
+
+## Identidade visual
+
+<p align="center"><img src="docs/marca/apotheca.svg" alt="Taça do Apotheca" width="96"></p>
+
+A marca é a **taça de Hígia**, em traço, na cor topázio. Os arquivos estão em [`docs/marca/`](docs/marca).
+
+<p align="center"><img src="docs/marca/apotheca-paleta.svg" alt="Paleta do Apotheca" width="100%"></p>
+
+| Uso | Cor |
+|---|---|
+| Acento, marca, botões | Topázio `#875806` |
+| Toque (hover, botão pressionado) | `#6b4505` |
+| Fundo suave, cartões | Creme `#f7f2ea` |
+| Fios sobre creme | `#e9dcc6` |
+| Texto | Tinta `#0a0a0a` |
+| Texto secundário | Apagada `#52525b` |
+| Divisórias | `#e4e4e7` |
+
+| Tipografia | Uso |
+|---|---|
+| **Lexend** 150–500 | nome Apotheca, nome do médico, rótulos em caixa alta |
+| **Commissioner** 300 | títulos dos documentos |
+| **Nunito Sans** 400 e 700 | texto corrido |
+| **Familjen Grotesk** 400 e 500 | números, códigos de acesso, CRM |
+| **Schibsted Grotesk** | botões das páginas e e-mails |
+
+Os documentos controlados não levam marca, logotipo nem marca-d'água, como a Anvisa exige.
+
+## Tecnologia
+
+| Camada | Uso |
+|---|---|
+| Cloudflare Workers | aplicação, em `apotheca.voither.com` e `apotheca.drgustavo.med.br` |
+| Agents SDK e Think | MedicoAgent, PacienteAgent, PrescriberAgent |
+| Workflows | emissão durável com esperas por evento |
+| Workers AI | DeepSeek V4.1 Flash (PrescriberAgent), Clef (decisões de resposta fixa) |
+| D1, R2, KV, Secrets Store | dados, PDFs, sessões, chaves |
+| Email Service | e-mails de `apotheca@voither.com` |
+| Worker Loader | Code Mode no MCP |
+| MCP, MCP Apps, A2A | acesso por assistentes e por outros agentes |
+| pdf-lib, fontkit, qrcode-generator | PDF, fontes embutidas, QR |
+| PKI.js, asn1js, node-forge | CMS, PAdES, cadeia ICP-Brasil, A1 |
+| Vitest com pool de Workers | testes no runtime da Cloudflare |
+
+## Estrutura do repositório
+
+```
+src/
+  index.ts            rotas, OAuth, exportações do Worker
+  acesso/             MCP, MCP App, A2A, RPC, páginas, SNCR
+  agentes/            PrescriberAgent, MedicoAgent, PacienteAgent, montagem dos documentos
+  workflows/          EmissaoWorkflow
+  validador/          regras normativas por tipo de documento
+  catalogo/           apresentações, lista 344, CID, decisão com o Clef
+  render/             PDF: layout do Apotheca e modelos oficiais da Anvisa
+  assinatura/         A1, PSC (OAuth PKCE), PAdES
+  validacao/          verificação da assinatura e da cadeia ICP-Brasil
+  sncr/               cliente da API do SNCR e estoque
+  entrega/            e-mails, página de validação, pasta do paciente
+  dados/              acesso ao D1, eventos encadeados
+  dominio/            tipos, estados e transições
+  cripto/             cifra AES-GCM
+  ia/                 Clef e interpretação do pedido
+ui/                   MCP App (documento mostrado na conversa)
+assets/anvisa/        modelos eletrônicos oficiais da Anvisa (RCE, NRA, NRB, NRB2)
+migrations/           esquema do D1
+test/                 testes no runtime de Workers
+docs/                 desenho do sistema, especificação do SNCR, marca e exemplos
+```
+
+## Normas de referência
+
+- **Portaria SVS/MS 344/1998** — substâncias sujeitas a controle especial, listas, tipos de receita e limites.
+- **RDC Anvisa 1.000/2025** — receituário eletrônico de controlados e SNCR.
+- **RDC Anvisa 471/2021** — antimicrobianos (receita de retenção).
+- **RDC Anvisa 11/2011** — talidomida.
+- **Lei 9.965/2000** — esteroides anabolizantes.
+- **Lei 14.063/2020** — assinaturas eletrônicas em documentos de saúde.
+- **Resolução CFM 2.299/2021** — documentos médicos eletrônicos.
+- **Resolução CFM 2.381/2024** — tipos e conteúdo mínimo dos documentos médicos.
+- **IN ITI 07/2019** e **ADE-ICP-04.01** — assinatura em nuvem e OIDs de documentos de saúde.
+- **Portarias GM/MS 6.100/2024 e 6.093/2024** — registro eletrônico de prescrição na RNDS (envio preparado, desligado).
+
+## Licença e uso
+
+Copyright © 2026 IREAJE (CNPJ 54.252.646/0001-95) e Gustavo Mendes e Silva. **Todos os direitos reservados.**
+
+Este código está público para transparência e leitura. Nenhuma licença de uso é concedida:
+
+- não é permitido copiar, modificar, integrar em outro sistema, hospedar, redistribuir ou usar comercialmente este código, no todo ou em parte;
+- não são aceitas contribuições (pull requests, issues ou sugestões de código);
+- o uso do Apotheca como serviço acontece só pelo endereço oficial, para médicos cadastrados.
+
+O texto completo está em [LICENSE](LICENSE). Pedidos de autorização: **doctor@drgustavomendes.com**.
+
+<p align="center"><img src="docs/marca/apotheca.svg" alt="" width="28"><br><sub>Apotheca</sub></p>
