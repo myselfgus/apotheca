@@ -44,13 +44,15 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
           tipo = await classificar(env, ap);
           const atc = ap.ingrediente_id ? (await env.CT.prepare("SELECT atc FROM drug_ingredients WHERE id = ?").bind(ap.ingrediente_id).first<{ atc: string | null }>().catch(() => null))?.atc ?? null : null;
           item = { ...item, apresentacao_id: ap.apresentacao_id, ingrediente_id: ap.ingrediente_id, lista_344: ap.lista_344, atc,
-            descricao: `${[ap.ingrediente, ap.concentracao].filter(Boolean).join(" ")}${ap.forma ? ` — ${ap.forma}` : ""}${ap.marca && ap.marca.toLowerCase() !== ap.ingrediente.toLowerCase() ? ` (${ap.marca})` : ""}`, via: item.via ?? ap.via };
+            descricao: `${[ap.ingrediente, ap.concentracao].filter(Boolean).join(" ")}${ap.forma ? ` — ${ap.forma}` : ""}${ap.marca && ap.marca.toLowerCase() !== ap.ingrediente.toLowerCase() ? ` (${ap.marca})` : ""}`, via: item.via ?? ap.via,
+            substancia: `${ap.ingrediente}${ap.marca && ap.marca.toLowerCase() !== ap.ingrediente.toLowerCase() ? ` (${ap.marca})` : ""}`, concentracao: ap.concentracao || undefined, forma: ap.forma || undefined };
           if (!item.dose || !item.quantidade) {
             const ant = await receitaAnterior(env, paciente.id, ap.ingrediente_id);
             if (ant) item = { ...ant, ...Object.fromEntries(Object.entries(item).filter(([, v]) => v !== undefined && v !== "")) } as ItemReceita;
           }
         }
-        if (NOTIFICACOES.includes(tipo)) {
+        // Notificações e o receituário de controle especial eletrônico (modelo da Anvisa) levam um medicamento cada, com número SNCR próprio.
+        if (NOTIFICACOES.includes(tipo) || tipo === "RCE") {
           out.push({ tipo, registro: { ...base, tipo, itens: [item], motivo }, recusas: rec });
           if (tipo === "NRR" || tipo === "NRT") {
             out.push({ tipo: "TERMO", registro: { ...base, tipo: "TERMO", texto: termoTexto(tipo, item, paciente) }, recusas: [] });

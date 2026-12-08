@@ -8,6 +8,7 @@ import { gravarRecusas, gravarRegistro, mudarEstado, obterDocumento } from "../d
 import { registrarEvento, sha256Hex } from "../dados/eventos";
 import { validar } from "../validador";
 import { renderizar } from "../render";
+import { TIPOS_MODELO_ANVISA, chaveModelo, renderizarModeloAnvisa } from "../render/modelo-anvisa";
 import { embutirAssinatura, prepararPdf } from "../assinatura/pades";
 import { filtroDoModo, modoAssinatura } from "../assinatura/a1";
 import { marcarUsado } from "../sncr/estoque";
@@ -64,7 +65,8 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
     const preparado = await step.do("montar", async () => {
       const d = (await obterDocumento(this.env.DB, documento_id))!;
       const reg = JSON.parse(d.registro_json) as Registro;
-      const pdf = await renderizar(reg, this.env.BASE_URL);
+      const modelo = TIPOS_MODELO_ANVISA.includes(reg.tipo) ? await this.env.DOCS.get(chaveModelo(reg.tipo)) : null;
+      const pdf = modelo ? await renderizarModeloAnvisa(reg, this.env.BASE_URL, new Uint8Array(await modelo.arrayBuffer())) : await renderizar(reg, this.env.BASE_URL);
       const modo = await modoAssinatura(this.env.OAUTH_KV);
       const p = await prepararPdf(pdf, { nome: reg.prescritor.nome, motivo: `Emissão de ${reg.tipo}`, local: reg.prescritor.local.endereco, filtro: filtroDoModo(modo) });
       const chave = `pre/${documento_id}.pdf`;

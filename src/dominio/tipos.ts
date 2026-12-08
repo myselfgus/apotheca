@@ -78,6 +78,8 @@ export interface ItemReceita {
   via?: string; dose?: string; frequencia?: string; duracao_dias?: number; quantidade?: string; instrucoes?: string;
   /** Código ATC da substância (N03 antiepilépticos e N04 antiparkinsonianos podem ir até 6 meses em RCE). */
   atc?: string | null;
+  /** Partes do medicamento, como vêm do catálogo (os receituários eletrônicos da Anvisa têm um campo para cada). */
+  substancia?: string; concentracao?: string; forma?: string;
 }
 
 export interface Registro {
