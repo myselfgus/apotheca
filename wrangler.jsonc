@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "replace-worker-name",
+  "main": "src/index.ts",
+  "compatibility_date": "replace-at-creation",
+  "observability": { "enabled": true },
+  "vars": {},
+  "r2_buckets": [],
+  "d1_databases": [],
+  "kv_namespaces": [],
+  "durable_objects": { "bindings": [] },
+  "workflows": [],
+  "queues": { "producers": [], "consumers": [] },
+  "services": []
+}
