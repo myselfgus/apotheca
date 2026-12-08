@@ -145,7 +145,8 @@ function resumoRascunho(tipo: TipoDocumento, reg: Registro, recusas: Recusa[]) {
   return limpo({
     tipo,
     itens: reg.itens?.map((i) => ({ descricao: i.descricao, via: i.via, dose: i.dose, frequencia: i.frequencia, duracao_dias: i.duracao_dias, quantidade: i.quantidade, instrucoes: i.instrucoes, lista_344: i.lista_344 })),
-    exames: (reg as any).exames, texto: reg.texto, motivo: reg.motivo, recusas,
+    exames: (reg as any).exames, texto: reg.texto, motivo: reg.motivo, afastamento: (reg as any).afastamento, destino: (reg as any).destino,
+    comparecimento: (reg as any).comparecimento, recusas,
   });
 }
 
@@ -302,7 +303,10 @@ export class PrescriberAgent extends Think<Env> {
     if (!(await this.ctx.storage.get("emitido"))) {
       const ref = e.paciente ? Object.entries(limpo(e.paciente)).map(([k, v]) => `${k}: ${v}`).join(", ") : "";
       const r = await this.runTurn({ input: `<pedido>\n${e.texto}\n</pedido>${ref ? `\nPaciente indicado por quem pediu: ${ref}` : ""}`, mode: "wait" });
-      mensagem = (r.message?.parts ?? []).map((p: any) => (p.type === "text" ? p.text ?? "" : "")).join("\n").trim();
+      // A resposta é o texto depois da última ferramenta (o que vem antes é o modelo narrando o caminho).
+      const partes = (r.message?.parts ?? []) as any[];
+      const ultimaFerramenta = partes.reduce((i, p, j) => (String(p.type).startsWith("tool") || p.type === "dynamic-tool" ? j : i), -1);
+      mensagem = partes.slice(ultimaFerramenta + 1).map((p) => (p.type === "text" ? p.text ?? "" : "")).join("\n").trim();
       if (r.status !== "completed" && !mensagem) mensagem = `O PrescriberAgent não terminou (${r.status}).`;
     }
     const emitido = await this.ctx.storage.get<{ pedido_id: string }>("emitido");

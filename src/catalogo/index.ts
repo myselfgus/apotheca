@@ -195,7 +195,11 @@ export async function classificar(env: Env, a: Apresentacao): Promise<TipoDocume
 
 export async function cid(env: Env, termo: string) {
   const t = norm(termo);
+  // O código fica gravado com ponto (F41.1); aceita também sem ponto (F411).
+  const bruto = termo.trim().toUpperCase().replace(/\s+/g, "");
+  const m = /^([A-Z]\d{2})\.?(\d)?$/.exec(bruto);
+  const codigo = m ? (m[2] ? `${m[1]}.${m[2]}` : m[1]) : bruto;
   const r = await env.CT.prepare("SELECT codigo, descricao FROM cid10 WHERE codigo = ?1 OR descricao_norm LIKE ?2 ORDER BY (codigo = ?1) DESC, eh_categoria LIMIT 10")
-    .bind(termo.toUpperCase().replace(".", ""), `%${t}%`).all<{ codigo: string; descricao: string }>();
+    .bind(codigo, `%${t}%`).all<{ codigo: string; descricao: string }>();
   return r.results;
 }
