@@ -51,7 +51,7 @@ function oauth(env: Env) {
         clientRegistrationEndpoint: "/register",
         scopesSupported: ["documentos"],
         accessTokenTTL: 3600,
-        resourceMetadata: { resource: `${env.BASE_URL}/mcp`, resource_name: "Apotheca" },
+        resourceMetadata: { resource: env.BASE_URL, resource_name: "Apotheca" },
       } as any),
     };
   }

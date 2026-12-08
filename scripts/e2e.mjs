@@ -11,7 +11,7 @@ async function token() {
   ok("registro de cliente OAuth", reg.client_id, reg.client_id);
   const verifier = b64u(crypto.randomBytes(32));
   const challenge = b64u(crypto.createHash("sha256").update(verifier).digest());
-  const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "http://localhost:8976/cb", scope: "documentos", state: "s1", code_challenge: challenge, code_challenge_method: "S256", resource: `${BASE}/mcp` });
+  const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "http://localhost:8976/cb", scope: "documentos", state: "s1", code_challenge: challenge, code_challenge_method: "S256", resource: BASE });
   const g = await fetch(`${BASE}/authorize?${q}`, { redirect: "manual" });
   const html = await g.text();
   const handle = /name="handle" value="([^"]+)"/.exec(html)?.[1];
@@ -27,7 +27,7 @@ async function token() {
   const loc = p.headers.get("location") ?? "";
   const code = new URL(loc, BASE).searchParams.get("code");
   ok("autorização com chave certa devolve código", p.status === 302 && code, p.status);
-  const t = await (await fetch(`${BASE}/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: "http://localhost:8976/cb", client_id: reg.client_id, code_verifier: verifier, resource: `${BASE}/mcp` }) })).json();
+  const t = await (await fetch(`${BASE}/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: "http://localhost:8976/cb", client_id: reg.client_id, code_verifier: verifier, resource: BASE }) })).json();
   ok("troca do código por token", t.access_token, t.error);
   return t.access_token;
 }
