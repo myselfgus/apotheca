@@ -8,12 +8,14 @@ import { porCpf } from "../dados/pacientes";
  * - paciente (por médico): o que foi pedido e emitido para ele e as decisões tomadas.
  * Nada de CPF nem de segredo vai para a memória.
  */
-export const perfilMedico = (medico_id: string) => `medico:${medico_id}`.slice(0, 100);
+/** Nome de perfil só com letras, números, hífen e sublinhado (o Agent Memory recusou ":" no nome). */
+const nome = (t: string) => t.replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 100);
+export const perfilMedico = (medico_id: string) => nome(`medico-${medico_id}`);
 
 export async function perfilPaciente(env: Env, medico_id: string, d: Pick<DadosPaciente, "externo_id" | "cpf"> | null | undefined) {
   if (!d) return null;
-  if (d.externo_id) return `paciente:${medico_id}:${d.externo_id}`.slice(0, 100);
-  if (d.cpf) { const l = await porCpf(env.DB, medico_id, d.cpf); if (l) return `paciente:${medico_id}:${l.id}`.slice(0, 100); }
+  if (d.externo_id) return nome(`paciente-${medico_id}-${d.externo_id}`);
+  if (d.cpf) { const l = await porCpf(env.DB, medico_id, d.cpf); if (l) return nome(`paciente-${medico_id}-${l.id}`); }
   return null;
 }
 
