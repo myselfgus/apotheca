@@ -22,6 +22,18 @@ describe("validador", () => {
   it("substância de lista errada para o tipo é recusada", () => {
     expect(campos(validar(registro({ tipo: "RCE", itens: [item({ lista_344: "A3" })] })))).toContain("itens[0].lista_344");
   });
+  it("RCE acima de 60 dias é recusada, salvo antiepiléptico ou antiparkinsoniano (até 180)", () => {
+    expect(campos(validar(registro({ tipo: "RCE", itens: [item({ duracao_dias: 90 })] })))).toContain("itens[0].duracao_dias");
+    expect(validar(registro({ tipo: "RCE", itens: [item({ duracao_dias: 180, atc: "N03AE01" })] }))).toEqual([]);
+    expect(campos(validar(registro({ tipo: "RCE", itens: [item({ duracao_dias: 181, atc: "N03AE01" })] })))).toContain("itens[0].duracao_dias");
+  });
+  it("o mesmo medicamento duas vezes no documento é recusado", () => {
+    expect(campos(validar(registro({ tipo: "RCE", itens: [item({ ingrediente_id: "x", duracao_dias: 60 }), item({ ingrediente_id: "x", duracao_dias: 30 })] })))).toContain("itens[1]");
+  });
+  it("anabolizante (C5) sem CID é recusado", () => {
+    expect(campos(validar(registro({ tipo: "RCE", itens: [item({ lista_344: "C5", duracao_dias: 60 })] })))).toContain("motivo");
+    expect(validar(registro({ tipo: "RCE", itens: [item({ lista_344: "C5", duracao_dias: 60 })], motivo: { sistema: "CID-10", codigo: "E29.1" } }))).toEqual([]);
+  });
   it("NRA acima de 30 dias é recusada", () => {
     expect(campos(validar(registro({ tipo: "NRA", itens: [item({ lista_344: "A3", duracao_dias: 45 })] })))).toContain("itens[0].duracao_dias");
   });

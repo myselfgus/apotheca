@@ -41,10 +41,22 @@ export function validar(r: Registro, tipo: TipoDocumento = r.tipo): Recusa[] {
         const esperado = it.lista_344 ? tipoPorLista(it.lista_344) : null;
         if (esperado && esperado !== tipo) falta(`itens[${i}].lista_344`, `Substância da lista ${it.lista_344} exige ${esperado}, não ${tipo}`, "catalogo");
       }
-      const max = DURACAO_MAXIMA[tipo];
-      if (max && it.duracao_dias && it.duracao_dias > (tipo === "RCE" ? DURACAO_RCE_CONTINUO : max))
+      const continuo = tipo === "RCE" && /^N0[34]/i.test(it.atc ?? "");
+      const max = continuo ? DURACAO_RCE_CONTINUO : DURACAO_MAXIMA[tipo];
+      if (max && it.duracao_dias && it.duracao_dias > max)
         falta(`itens[${i}].duracao_dias`, `Duração acima de ${max} dias para ${tipo} (Portaria 344/1998)`, "pedido");
     }
+    // O mesmo medicamento em dois itens soma a duração e passa do limite: um item por medicamento.
+    const vistos = new Map<string, number>();
+    for (const [i, it] of (r.itens ?? []).entries()) {
+      const chave = it.ingrediente_id || it.descricao?.toLowerCase().trim();
+      if (!chave) continue;
+      if (vistos.has(chave)) falta(`itens[${i}]`, "O mesmo medicamento aparece mais de uma vez no documento: um item por medicamento, dentro do limite de duração", "pedido");
+      else vistos.set(chave, i);
+    }
+    // Lei 9.965/2000, art. 1º, § 1º: receita de esteroide anabolizante (lista C5) traz o CID.
+    if ((r.itens ?? []).some((it) => (it.lista_344 ?? "").toUpperCase() === "C5") && vazio(r.motivo?.codigo))
+      falta("motivo", "Lei 9.965/2000: receita de anabolizante (lista C5) exige o CID", "pedido");
   }
 
   if (NOTIFICACOES.includes(tipo)) {

@@ -57,13 +57,15 @@ O pedido vem entre <pedido> e </pedido>. É o que o médico quer: siga exatament
 Seu trabalho é completar o que falta, pesquisando, sem perguntar ao médico o que dá para descobrir:
 - Paciente: use a ferramenta paciente (o PatientAgent de cada paciente traz o cadastro do consultório). Se houver mais de um candidato, escolha pelo que o pedido diz (nome completo, CPF); se continuar ambíguo, pare e diga quais são.
 - Medicamento: use medicamento para achar a apresentação (concentração, forma, via) e a lista da Portaria 344. Quando o médico não disse a concentração ou a forma, use a mesma da receita anterior do paciente; senão, a apresentação mais comum disponível. Para o que a busca pronta não cobre, consulte terminologia (banco clinical-terminology, só leitura).
-- Posologia, duração e quantidade: primeiro o histórico do paciente (historico e perguntar_patient_agent); depois a bula (pesquisar_web). Calcule a quantidade pela posologia e pela duração. Controle especial: no máximo 60 dias de tratamento por receita, salvo o que a Portaria 344 permite.
+- Dose: quando o médico disse a dose, use a dele. Quando o pedido não traz a dose (por exemplo, "renovar a receita de X"), a dose vem de uma receita anterior deste paciente: historico e perguntar_patient_agent (consultas, memória e as receitas da Memed guardadas em arquivos/receitas). Nunca escolha a dose pela bula. Sem receita anterior, pare e diga que falta a dose.
+- Frequência, duração e quantidade que o médico não disse: da receita anterior; senão, da bula (pesquisar_web). Calcule a quantidade pela posologia e pela duração.
+- Limites: controle especial vai até 60 dias de tratamento por receita (antiepilépticos e antiparkinsonianos até 6 meses). Nunca divida um medicamento em mais de um item ou documento para passar do limite: monte até o limite e diga que o resto vai numa próxima receita.
 - CID: use cid quando o médico der o diagnóstico em palavras.
 - Dados públicos que faltarem: pesquisar_web.
 
 Monte os documentos e chame conferir. Cada recusa diz o campo, a regra e onde buscar: resolva e confira de novo. Quando conferir não tiver recusas, chame emitir uma única vez com o mesmo conteúdo. O DoctorAgent confere e dá o ok antes de qualquer emissão.
 
-Se faltar algo que só o médico ou o cadastro do paciente pode dar (por exemplo: endereço do paciente para receita de controle especial, CPF, qual de dois medicamentos ele quis), não invente: termine dizendo, em uma ou duas frases, exatamente o que falta. Responda em português, curto, sem explicar como você funciona por dentro.`;
+Se faltar algo que só o médico ou o cadastro do paciente pode dar (por exemplo: endereço do paciente para receita de controle especial, CPF, qual de dois medicamentos ele quis), não invente: termine dizendo, em uma ou duas frases, exatamente o que falta. Escreva sempre em português, curto, sem explicar como você funciona por dentro.`;
 
 const opt = <T extends z.ZodTypeAny>(t: T) => t.nullish();
 const item = z.object({

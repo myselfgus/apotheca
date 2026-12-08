@@ -17,7 +17,7 @@ async function receitaAnterior(env: Env, paciente_id: string, ingrediente_id: st
 export async function montar(env: Env, est: PedidoEstruturado, prescritor: Prescritor, paciente: PacienteRegistro, pedido_id: string, agora: string): Promise<Rascunho[]> {
   const base = { pedido_id, prescritor, paciente, emitido_em: agora };
   const out: Rascunho[] = [];
-  const receitas = new Map<TipoDocumento, { itens: ItemReceita[]; recusas: Recusa[] }>();
+  const receitas = new Map<TipoDocumento, { itens: ItemReceita[]; recusas: Recusa[]; motivo?: Registro["motivo"] }>();
 
   for (const d of est.documentos) {
     let motivo: Registro["motivo"];
@@ -42,7 +42,8 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
           rec.push({ campo: `medicamento:${it.medicamento}`, regra: ap.candidatos.length ? `Mais de uma apresentação possível: ${ap.candidatos.slice(0, 5).map((c) => [c.marca, c.concentracao, c.forma].filter(Boolean).join(" ")).join("; ")}` : "Medicamento não encontrado no catálogo", onde_buscar: "catalogo" });
         } else {
           tipo = await classificar(env, ap);
-          item = { ...item, apresentacao_id: ap.apresentacao_id, ingrediente_id: ap.ingrediente_id, lista_344: ap.lista_344,
+          const atc = ap.ingrediente_id ? (await env.CT.prepare("SELECT atc FROM drug_ingredients WHERE id = ?").bind(ap.ingrediente_id).first<{ atc: string | null }>().catch(() => null))?.atc ?? null : null;
+          item = { ...item, apresentacao_id: ap.apresentacao_id, ingrediente_id: ap.ingrediente_id, lista_344: ap.lista_344, atc,
             descricao: `${[ap.ingrediente, ap.concentracao].filter(Boolean).join(" ")}${ap.forma ? ` — ${ap.forma}` : ""}${ap.marca && ap.marca.toLowerCase() !== ap.ingrediente.toLowerCase() ? ` (${ap.marca})` : ""}`, via: item.via ?? ap.via };
           if (!item.dose || !item.quantidade) {
             const ant = await receitaAnterior(env, paciente.id, ap.ingrediente_id);
@@ -56,7 +57,7 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
           }
         } else {
           const g = receitas.get(tipo) ?? { itens: [], recusas: [] };
-          g.itens.push(item); g.recusas.push(...rec);
+          g.itens.push(item); g.recusas.push(...rec); g.motivo = g.motivo ?? motivo;
           receitas.set(tipo, g);
         }
       }
@@ -75,7 +76,7 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
       recusas: [],
     });
   }
-  for (const [tipo, g] of receitas) out.push({ tipo, registro: { ...base, tipo, itens: g.itens }, recusas: g.recusas });
+  for (const [tipo, g] of receitas) out.push({ tipo, registro: { ...base, tipo, itens: g.itens, motivo: g.motivo }, recusas: g.recusas });
   return out;
 }
 

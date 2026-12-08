@@ -16,7 +16,7 @@
     "PSC_CLIENT_ID": "",
     "MANTENEDORA_CNPJ": "54252646000195",
     "MODELO_INTERPRETACAO": "@cf/zai-org/glm-5.3",
-    "MODELO_PRESCRITOR": "@cf/zai-org/glm-5.3",
+    "MODELO_PRESCRITOR": "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
     "RNDS_ATIVO": "false",
     "EMAIL_REMETENTE": "documentos@drgustavomendes.com"
   },
