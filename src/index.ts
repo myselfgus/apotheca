@@ -1,3 +1,5 @@
+import type { Registro } from "./dominio/tipos";
+import { chaveModelo, renderizarModeloAnvisa } from "./render/modelo-anvisa";
 import { getAgentByName } from "agents";
 import type { MedicoAgent } from "./agentes/medico";
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
@@ -38,6 +40,13 @@ const site = {
       if (!chave || request.headers.get("x-teste") !== chave) return new Response("não encontrado", { status: 404 });
       const b = (await request.json()) as { medico_id: string; texto: string; chave?: string; paciente?: { slug?: string; cpf?: string; nome?: string }; simular?: boolean; modelo?: string };
       if ((b as { sondar?: string[] }).sondar) return Response.json(await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, b.medico_id)).sondarSncr((b as unknown as { sondar: string[] }).sondar));
+      // Prévia do PDF no modelo oficial da Anvisa a partir de um registro de teste (não grava, não numera, não assina).
+      const previa = (b as unknown as { previa?: Registro }).previa;
+      if (previa) {
+        const m = await env.DOCS.get(chaveModelo(previa.tipo));
+        if (!m) return new Response("sem modelo", { status: 404 });
+        return new Response(await renderizarModeloAnvisa(previa, env.BASE_URL, new Uint8Array(await m.arrayBuffer())), { headers: { "content-type": "application/pdf" } });
+      }
       // Só simulação: por aqui nada é emitido nem assinado.
       return Response.json(await operacoes(env, b.medico_id).prescrever({ ...b, simular: true, origem: "rpc" }));
     }
