@@ -15,6 +15,8 @@ function pagina(titulo: string, corpo: string) {
 }
 
 const ITI = "application/validador-iti+json";
+/** O VALIDAR monta a URL sem codificar o "+", que chega como espaço: aceita as duas formas. */
+const pedeITI = (url: URL, request?: Request) => /^application\/validador-iti[ +]json$/i.test(url.searchParams.get("_format") ?? "") || (request?.headers.get("accept") ?? "").includes(ITI);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS", "access-control-allow-headers": "*" };
 const ABRE_PDF = ["assinado", "entregue", "dispensado"];
 const MAX_TENTATIVAS = 10;
@@ -56,7 +58,7 @@ export async function verificacao(env: Env, codigo: string, url: URL, request?: 
   const cod = codigo.toUpperCase();
   const d = await documentoPorCodigo(env.DB, cod);
   const r = d ? (JSON.parse(d.registro_json) as Registro) : null;
-  const doITI = url.searchParams.get("_format") === ITI || (request?.headers.get("accept") ?? "").includes(ITI);
+  const doITI = pedeITI(url, request);
 
   if (doITI) return respostaITI(env, cod, d, r, url.searchParams.get("_secretCode") ?? "");
 
@@ -111,7 +113,7 @@ export async function validacaoComCodigo(env: Env, codigo: string, acesso: strin
   const cod = codigo.toUpperCase();
   const d = await documentoPorCodigo(env.DB, cod);
   const r = d ? (JSON.parse(d.registro_json) as Registro) : null;
-  if (url.searchParams.get("_format") === ITI || (request.headers.get("accept") ?? "").includes(ITI))
+  if (pedeITI(url, request))
     return respostaITI(env, cod, d, r, url.searchParams.get("_secretCode") || acesso);
   if (!d || !r || !["assinado", "entregue", "dispensado", "cancelado", "substituido"].includes(d.estado))
     return pagina("Documento não encontrado", `<h1>Documento não encontrado</h1><p>Confira o QR code ou o endereço.</p>`);

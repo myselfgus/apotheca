@@ -97,16 +97,15 @@ ${s ? `<li>${OK}<div><b>Assinado por</b><small>${esc(assinante)}${conf.assinado_
 <a class="btn" href="${base}/pdf?imprimir=1" target="_blank" rel="noopener">Imprimir</a>
 </div>
 
-<section class="cartao iti-box"><p class="rot">Conferência oficial · VALIDAR do ITI</p>
-<p class="iti">O VALIDAR, do governo federal, confere a assinatura e a revogação do certificado. Abra <a href="https://validar.iti.gov.br" target="_blank" rel="noopener"><b>validar.iti.gov.br</b></a>, toque em <b>QR Code</b>, aponte para o QR do documento e informe o código de acesso:</p>
-<p class="cod">${acesso.slice(0, 3)} ${acesso.slice(3)}</p>
-<p class="iti">Ou, no VALIDAR, use <b>Colar URL</b> com o endereço do arquivo:</p>
-<button class="btn" type="button" id="copiar" data-url="${esc(linkValidador)}">Copiar endereço do arquivo para o VALIDAR</button>
-<p class="copiado" id="copiado"></p>
+<section class="cartao iti-box"><p class="rot">Conferência oficial · VALIDAR do governo (ITI)</p>
+${linkValidador ? `<a class="btn pri" id="iti" href="https://validar.iti.gov.br/" target="_blank" rel="noopener" data-url="${esc(linkValidador)}">Validar no site do governo</a>
+<p class="iti" style="margin-top:10px">O endereço do documento é copiado e o VALIDAR abre. Lá, toque em <b>Colar URL</b>, cole o endereço, aceite os termos e toque em <b>Validar</b>.</p>
+<p class="copiado" id="copiado"></p>` : ""}
+<p class="iti">Também dá para usar o QR: no VALIDAR, toque em <b>QR Code</b>, aponte para o QR do documento e informe o código de acesso <span class="cod" style="font-size:16px">${acesso.slice(0, 3)} ${acesso.slice(3)}</span>.</p>
 </section>
 <footer>${TACA.replace("<svg", '<svg style="width:10px;height:16px;vertical-align:-3px;color:#875806"')} Apotheca</footer>
 </main>
-<script>document.getElementById("copiar").onclick=async e=>{const u=e.currentTarget.dataset.url;try{await navigator.clipboard.writeText(u);document.getElementById("copiado").textContent="Endereço copiado. Vale por 10 minutos."}catch{prompt("Copie o endereço:",u)}};</script>
+<script>const b=document.getElementById("iti");if(b)b.addEventListener("click",()=>{const u=b.dataset.url;navigator.clipboard?.writeText(u).then(()=>{document.getElementById("copiado").textContent="Endereço copiado. Vale por 10 minutos."}).catch(()=>{document.getElementById("copiado").textContent="Endereço: "+u});});</script>
 </body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer" } });
 }

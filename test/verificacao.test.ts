@@ -42,6 +42,12 @@ describe("VALIDAR (ITI): QR code com _format e _secretCode", () => {
     expect(pdf.headers.get("content-type")).toBe("application/pdf");
     expect(await pdf.text()).toContain("%PDF");
   });
+  it("aceita a URL como o VALIDAR monta (o + do _format sem codificar vira espaço)", async () => {
+    const montada = new URL(`https://apotheca.drgustavo.med.br/d/${codigo}/${acesso}?_secretCode=${acesso}&_format=application/validador-iti+json`);
+    const r = await validacaoComCodigo(e(), codigo, acesso, montada, new Request("https://x"));
+    expect(r.headers.get("content-type")).toContain("application/json");
+    expect((await r.json() as any).prescription.signatureFiles[0].url).toMatch(/\/arquivo\/[0-9a-f]{32}\.pdf$/);
+  });
   it("código errado: 401", async () => {
     const errado = acesso === "000000" ? "111111" : "000000";
     const r = await verificacao(e(), codigo, url(`_format=${encodeURIComponent(ITI)}&_secretCode=${errado}`));

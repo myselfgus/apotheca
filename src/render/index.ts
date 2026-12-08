@@ -168,20 +168,27 @@ function cabecalho(e: Escritor, r: Registro) {
   e.y = y - 22;
 }
 
-/** QR code em vetor (módulos pretos agrupados por linha). */
+/** QR code em vetor (módulos pretos agrupados por linha), com a taça do Apotheca no centro. Correção de erro alta (H). */
 function desenharQr(p: PDFPage, conteudo: string, x: number, y: number, lado: number) {
-  const q = qrcode(0, "M");
+  const q = qrcode(0, "H");
   q.addData(conteudo);
   q.make();
   const n = q.getModuleCount(), m = lado / n;
+  // Área central livre para a taça: ~22% do lado, alinhada aos módulos (cabe na correção H, que recupera até 30%).
+  const livre = Math.round(n * 0.22) | 1, ini0 = Math.floor((n - livre) / 2), fim0 = ini0 + livre;
+  const noCentro = (l: number, c: number) => l >= ini0 && l < fim0 && c >= ini0 && c < fim0;
   for (let l = 0; l < n; l++) {
     let c = 0;
     while (c < n) {
-      if (!q.isDark(l, c)) { c++; continue; }
-      const ini = c; while (c < n && q.isDark(l, c)) c++;
+      if (!q.isDark(l, c) || noCentro(l, c)) { c++; continue; }
+      const ini = c; while (c < n && q.isDark(l, c) && !noCentro(l, c)) c++;
       p.drawRectangle({ x: x + ini * m, y: y + lado - (l + 1) * m, width: (c - ini) * m + 0.05, height: m + 0.05, color: rgb(0, 0, 0) });
     }
   }
+  // Taça escura, centrada na área livre.
+  const caixa = livre * m, alt = caixa * 0.86, esc = alt / 18.3, larg = 11.4 * esc;
+  const cx = x + ini0 * m + (caixa - larg) / 2, topo = y + lado - ini0 * m - (caixa - alt) / 2;
+  for (const d of TACA) p.drawSvgPath(d, { x: cx - 6.3 * esc, y: topo + 2.4 * esc, scale: esc, borderColor: TINTA, borderWidth: 1.6, borderLineCap: LineCapStyle.Round });
 }
 
 function marcaApotheca(e: Escritor, p: PDFPage, xDir: number, yBase: number) {
@@ -198,13 +205,13 @@ export const urlValidacao = (baseUrl: string, r: Pick<Registro, "codigo" | "aces
 
 /** Rodapé fixo no pé da última página: QR, código de acesso, emissão e a marca do Apotheca. */
 function rodape(e: Escritor, r: Registro, baseUrl: string) {
-  const ALTURA = 124;
+  const ALTURA = 134;
   if (e.y - ALTURA < M) e.novaPagina();
   const p = e.pagina, f = e.f;
   const topo = M + ALTURA;
   e.regua(topo, p);
   const url = urlValidacao(baseUrl, r);
-  const lado = 82, xQr = M, yQr = topo - 14 - lado;
+  const lado = 94, xQr = M, yQr = topo - 14 - lado;
   desenharQr(p, url, xQr, yQr, lado);
   link(e.doc, p, xQr, yQr, lado, lado, url);
 
