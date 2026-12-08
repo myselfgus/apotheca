@@ -91,7 +91,9 @@ export async function resolver(env: Env, item: { medicamento: string; concentrac
   if (!cands.length) cands = await buscar(env, item.medicamento, 40);
   if (!cands.length) return { candidatos: [] };
   // Embalagens e marcas da mesma substância, dose e forma são a mesma escolha: fica a genérica.
-  const chave = (c: Apresentacao) => `${c.ingrediente_id}|${normDose(c.concentracao ?? "")}|${norm(c.forma ?? "")}`;
+  // A mesma substância em forma hidratada ou anidra (ex.: dipirona e dipirona monoidratada) também é a mesma escolha.
+  const semHidrato = (s: string) => norm(s).replace(/\b(mono|di|tri|hemi|sesqui|penta|hexa|hepta)?-?\s?h?idratad[oa]s?\b|\banidr[oa]s?\b/g, "").replace(/\s+/g, " ").trim();
+  const chave = (c: Apresentacao) => `${semHidrato(c.ingrediente)}|${normDose(c.concentracao ?? "")}|${norm(c.forma ?? "")}`;
   const grupos = new Map<string, Apresentacao>();
   for (const c of cands) {
     const k = chave(c);
