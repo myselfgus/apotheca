@@ -2,6 +2,7 @@ import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 import { otherNames } from "../assinatura/a1";
 import { RAIZES_ICP } from "./raizes";
+import { completarCadeia } from "./cadeia";
 
 /** Conferência da assinatura de um PDF assinado (PAdES/CAdES destacada), feita pelo próprio Apotheca. */
 
@@ -22,7 +23,7 @@ const cn = (n: pkijs.RelativeDistinguishedNames) => String(n.typesAndValues.find
 const mascaraCpf = (c: string) => `***.${c.slice(3, 6)}.${c.slice(6, 9)}-**`;
 const fmtCnpj = (c: string) => c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
 
-export async function conferirPdf(pdf: Uint8Array): Promise<Conferencia> {
+export async function conferirPdf(pdf: Uint8Array, kv?: KVNamespace): Promise<Conferencia> {
   const etapas: Etapa[] = [];
   const falha = (nome: string, detalhe: string): Conferencia => ({ etapas: [...etapas, { nome, ok: false, detalhe }], valida: false });
 
@@ -66,8 +67,11 @@ export async function conferirPdf(pdf: Uint8Array): Promise<Conferencia> {
   const st = attrs.find((x) => x.type === "1.2.840.113549.1.9.5")?.values[0] as asn1js.UTCTime | undefined;
   const quando = st?.toDate() ?? new Date();
   let cadeiaOk = false;
+  const b64 = (c: pkijs.Certificate) => { const u = new Uint8Array(c.toSchema().toBER(false)); let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); };
   try {
-    const motor = new pkijs.CertificateChainValidationEngine({ trustedCerts: raizes(), certs: [...certs.filter((x) => x !== titular), titular], checkDate: quando });
+    // O PDF pode trazer só o certificado do titular: as intermediárias vêm do endereço AIA de cada certificado.
+    const completa = (await completarCadeia([b64(titular), ...certs.filter((x) => x !== titular).map(b64)], kv)).map((x) => pkijs.Certificate.fromBER(deb64(x)));
+    const motor = new pkijs.CertificateChainValidationEngine({ trustedCerts: raizes(), certs: [...completa.slice(1), completa[0]], checkDate: quando });
     cadeiaOk = (await motor.verify()).result;
   } catch { cadeiaOk = false; }
   const on = otherNames(new Uint8Array(titular.toSchema().toBER(false)));
