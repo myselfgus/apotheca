@@ -31,6 +31,7 @@ export async function interpretarPedido(env: Env, texto: string): Promise<Pedido
         { role: "user", content: `<pedido>${texto.replace(/<\/?pedido>/gi, "")}</pedido>` },
       ],
       response_format: { type: "json_object" },
+      reasoning_effort: "low",
       max_tokens,
     } as any)) as any;
     // Workers AI devolve { response } (texto ou objeto) ou o formato de chat completion { choices[0].message.content }.
@@ -45,7 +46,17 @@ export async function interpretarPedido(env: Env, texto: string): Promise<Pedido
     } catch (e) { erro = e; }
   }
   if (!p) throw new Error(`não foi possível interpretar o pedido: ${erro instanceof Error ? erro.message : String(erro)}`);
-  p.documentos = (p.documentos ?? []).map((d) => ({ ...d, tipo_sugerido: TIPOS.includes(d.tipo_sugerido as TipoDocumento) ? d.tipo_sugerido : undefined }));
+  const texto_ = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : String(v));
+  p.documentos = (p.documentos ?? []).map((d) => ({
+    ...d,
+    tipo_sugerido: TIPOS.includes(d.tipo_sugerido as TipoDocumento) ? d.tipo_sugerido : undefined,
+    itens: d.itens?.map((it) => ({
+      ...it, medicamento: String(it.medicamento ?? ""), concentracao: texto_(it.concentracao), forma: texto_(it.forma), via: texto_(it.via),
+      dose: texto_(it.dose), frequencia: texto_(it.frequencia), quantidade: texto_(it.quantidade), instrucoes: texto_(it.instrucoes),
+      duracao_dias: it.duracao_dias === undefined || it.duracao_dias === null ? undefined : Number(it.duracao_dias) || undefined,
+    })),
+    afastamento_dias: d.afastamento_dias === undefined ? undefined : Number(d.afastamento_dias) || undefined,
+  }));
   p.paciente = p.paciente ?? {};
   return p;
 }
