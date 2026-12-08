@@ -173,6 +173,18 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     }
   }
 
+  /** Diagnóstico: GET nos caminhos dados com a autorização do SNCR em vigor (não pede número). */
+  async sondarSncr(caminhos: string[]) {
+    const token = await this.token(this.state.sncr);
+    if (!token) return { erro: "sem autorização do SNCR em vigor" };
+    const out: Record<string, string> = {};
+    for (const c of caminhos.slice(0, 30)) {
+      const r = await fetch(`${this.env.SNCR_BASE.replace(/\/api\/v1$/, "")}${c}`, { headers: { authorization: `Bearer ${token}` } }).catch((e) => null);
+      out[c] = r ? `${r.status} ${(await r.text()).slice(0, 1500)}` : "falhou";
+    }
+    return out;
+  }
+
   /** Estoque abaixo do limiar: repõe se a entrada ainda vale; senão avisa o médico uma vez por dia. */
   private async avisarEstoqueBaixo(tipo: string) {
     if (await this.repor(tipo).catch(() => false)) return;

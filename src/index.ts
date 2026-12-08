@@ -1,3 +1,5 @@
+import { getAgentByName } from "agents";
+import type { MedicoAgent } from "./agentes/medico";
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "./env";
 import { icone } from "./acesso/icones";
@@ -35,6 +37,7 @@ const site = {
       const chave = (env as unknown as { TESTE_CHAVE?: string }).TESTE_CHAVE;
       if (!chave || request.headers.get("x-teste") !== chave) return new Response("não encontrado", { status: 404 });
       const b = (await request.json()) as { medico_id: string; texto: string; chave?: string; paciente?: { slug?: string; cpf?: string; nome?: string }; simular?: boolean; modelo?: string };
+      if ((b as { sondar?: string[] }).sondar) return Response.json(await (await getAgentByName<Env, MedicoAgent>(env.MEDICO, b.medico_id)).sondarSncr((b as { sondar: string[] }).sondar));
       // Só simulação: por aqui nada é emitido nem assinado.
       return Response.json(await operacoes(env, b.medico_id).prescrever({ ...b, simular: true, origem: "rpc" }));
     }
