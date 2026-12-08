@@ -4,7 +4,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "routes": [{ "pattern": "apotheca.voither.com", "custom_domain": true }, { "pattern": "apotheca.drgustavo.med.br", "custom_domain": true }],
-  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": true }, "traces": { "enabled": true } },
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": true }, "traces": { "enabled": true }, "agents": { "enabled": true } },
   "vars": {
     "BASE_URL": "https://apotheca.voither.com",
     // O SNCR (Anvisa) só aceita endereço de retorno .br: o login do gov.br volta por este endereço.
