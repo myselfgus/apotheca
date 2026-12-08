@@ -43,7 +43,7 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
           const res = await (await medico()).reservarNumero(documento_id, tipo);
           if (pendente(res)) {
             if (d.estado === "validado") await mudarEstado(this.env.DB, documento_id, "aguardando_numeracao", "apotheca");
-            if (tentativa === 0) await avisarMedico(this.env, medico_id, "sncr", res.url).catch(() => false);
+            if (tentativa === 0 && res.url) await avisarMedico(this.env, medico_id, "sncr", res.url).catch(() => false);
             return res;
           }
           const reg = JSON.parse(d.registro_json) as Registro;
@@ -53,8 +53,8 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
           return res;
         });
         if (!pendente(r)) break;
-        if (tentativa >= 3) throw new NonRetryableError("numeração SNCR não obtida");
-        await step.waitForEvent(`esperar-sncr-${tentativa}`, { type: "sncr", timeout: ESPERA });
+        if (tentativa >= 30) throw new NonRetryableError("numeração SNCR não obtida");
+        try { await step.waitForEvent(`esperar-sncr-${tentativa}`, { type: "sncr", timeout: ESPERA }); } catch { /* prazo de espera vencido: tenta de novo */ }
       }
     }
 
@@ -73,12 +73,12 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
     for (let tentativa = 0; ; tentativa++) {
       const r = await step.do(`assinar-${tentativa}`, async () => {
         const res = await (await medico()).assinar(documento_id, preparado.hashBase64);
-        if (pendente(res) && tentativa === 0) await avisarMedico(this.env, medico_id, "assinatura", res.url).catch(() => false);
+        if (pendente(res) && res.url && tentativa === 0) await avisarMedico(this.env, medico_id, "assinatura", res.url).catch(() => false);
         return res;
       });
       if (!pendente(r)) { cms = r.cms; break; }
-      if (tentativa >= 3) throw new NonRetryableError("assinatura não autorizada");
-      await step.waitForEvent(`esperar-assinatura-${tentativa}`, { type: "assinatura", timeout: ESPERA });
+      if (tentativa >= 30) throw new NonRetryableError("assinatura não autorizada");
+      try { await step.waitForEvent(`esperar-assinatura-${tentativa}`, { type: "assinatura", timeout: ESPERA }); } catch { /* prazo de espera vencido: tenta de novo */ }
     }
 
     await step.do("registrar", async () => {

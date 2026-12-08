@@ -85,7 +85,7 @@ export function operacoes(env: Env, medico_id: string) {
     async sessao() {
       const a = await agente();
       const e = await a.estado();
-      return { ...e.assinatura, esperando: e.esperando.assinatura, autorizar: e.assinatura.sessao_ativa ? null : await a.abrirSessaoAssinatura() };
+      return { ...e.assinatura, esperando: e.esperando.assinatura, autorizar: e.assinatura.sessao_ativa ? null : (await a.abrirSessaoAssinatura()) || null, provedor_configurado: !!(env.PSC_BASE && env.PSC_CLIENT_ID) };
     },
   };
 }

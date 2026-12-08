@@ -166,6 +166,7 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
   // ---------- Assinatura (PSC) ----------
 
   async abrirSessaoAssinatura(escopo: "signature_session" | "single_signature" = "signature_session"): Promise<string> {
+    if (!this.env.PSC_BASE || !this.env.PSC_CLIENT_ID) return "";
     const medico = (await obterMedico(this.env.DB, this.medicoId))!;
     const { verifier, challenge } = await pkce();
     const state = crypto.randomUUID();

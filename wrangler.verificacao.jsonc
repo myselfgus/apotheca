@@ -1,0 +1,105 @@
+{
+  "name": "apotheca-verificacao",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "BASE_URL": "https://apotheca-verificacao.voither.workers.dev",
+    "SNCR_BASE": "https://apigateway.hmg.apps.anvisa.gov.br/api-sncr/api/v1",
+    "PSC_BASE": "",
+    "PSC_CLIENT_ID": "",
+    "MANTENEDORA_CNPJ": "",
+    "MODELO_INTERPRETACAO": "@cf/zai-org/glm-5.3",
+    "RNDS_ATIVO": "false",
+    "EMAIL_REMETENTE": "documentos@drgustavomendes.com"
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "apotheca-verificacao",
+      "database_id": "54180a59-086c-4132-83d4-3ba06db6fc17",
+      "migrations_dir": "migrations"
+    },
+    {
+      "binding": "CT",
+      "database_name": "clinical-terminology",
+      "database_id": "dae7213d-533a-406f-ad93-bd7233ea2144"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "DOCS",
+      "bucket_name": "apotheca-docs"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MEDICO",
+        "class_name": "MedicoAgent"
+      },
+      {
+        "name": "PACIENTE",
+        "class_name": "PacienteAgent"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "MedicoAgent",
+        "PacienteAgent"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "name": "apotheca-emissao-verificacao",
+      "binding": "EMISSAO",
+      "class_name": "EmissaoWorkflow"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "b45768388bc54ce3ade8c9ed473005e9"
+    }
+  ],
+  "worker_loaders": [
+    {
+      "binding": "LOADER"
+    }
+  ],
+  "services": [
+    {
+      "binding": "DR_CLIENTES",
+      "service": "dr-clientes",
+      "entrypoint": "ClientesRPC"
+    }
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "allowed_sender_addresses": [
+        "documentos@drgustavomendes.com"
+      ]
+    }
+  ],
+  "secrets_store_secrets": [
+    {
+      "binding": "CHAVE_CIFRA",
+      "store_id": "ceac8411b530490b9b473ad7de81f45b",
+      "secret_name": "apotheca-chave-cifra"
+    }
+  ],
+  "workers_dev": true
+}
