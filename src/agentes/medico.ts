@@ -60,7 +60,7 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
       if (achados.length === 1) linha = achados[0];
     }
     const termo = pedPac.cpf || pedPac.nome;
-    const doConsultorio = termo ? await buscarNoConsultorio(this.env, termo).catch(() => null) : null;
+    const doConsultorio = termo ? await buscarNoConsultorio(this.env, termo, this.medicoId).catch(() => null) : null;
     if (doConsultorio || pedPac.nome || linha) {
       linha = await gravar(this.env.DB, this.medicoId, {
         ...(doConsultorio ?? {}), ...(linha ? {} : {}), nome: doConsultorio?.nome ?? linha?.nome ?? pedPac.nome!,
@@ -173,7 +173,7 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     this.setState({ ...this.state, fluxos: { ...this.limparFluxos(this.state.fluxos), [state]: { tipo: "psc", verifier, criado: Date.now() } } });
     return urlAutorizacao(this.env.PSC_BASE, {
       client_id: this.env.PSC_CLIENT_ID, redirect_uri: `${this.env.BASE_URL}/autorizar`, state: `${this.medicoId}.${state}`,
-      challenge, escopo, cpf: medico.cpf, lifetime: escopo === "signature_session" ? 43200 : undefined,
+      challenge, escopo, cpf: medico.cpf, lifetime: escopo === "signature_session" ? 43200 : undefined, psc: this.env.PSC_NOME || undefined,
     });
   }
 
@@ -181,7 +181,7 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     const f = this.state.fluxos[state];
     if (f?.tipo !== "psc" || !f.verifier) throw new Error("autorização desconhecida ou expirada");
     const t = await trocarCodigo(this.env.PSC_BASE, {
-      client_id: this.env.PSC_CLIENT_ID, client_secret: this.env.PSC_CLIENT_SECRET, code, redirect_uri: `${this.env.BASE_URL}/autorizar`, verifier: f.verifier,
+      client_id: this.env.PSC_CLIENT_ID, client_secret: this.env.PSC_CLIENT_SECRET, code, redirect_uri: `${this.env.BASE_URL}/autorizar`, verifier: f.verifier, psc: this.env.PSC_NOME || undefined,
     });
     const { [state]: _, ...fluxos } = this.state.fluxos;
     const esperando = this.state.esperando.assinatura;
@@ -195,7 +195,7 @@ export class MedicoAgent extends Agent<Env, EstadoMedico> {
     const token = await this.token(this.state.psc);
     if (token) {
       try {
-        const [s] = await assinarHashes(this.env.PSC_BASE, token, [{ id: documento_id, alias: documento_id, hash: hashBase64 }], "CMS");
+        const [s] = await assinarHashes(this.env.PSC_BASE, token, [{ id: documento_id, alias: documento_id, hash: hashBase64 }], "CMS", !!this.env.PSC_NOME);
         if (s?.raw_signature) return { cms: s.raw_signature };
       } catch (e) {
         if (!(e instanceof AutorizacaoExpirada)) throw e;

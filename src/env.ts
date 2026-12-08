@@ -29,6 +29,10 @@ export interface Env {
   PSC_BASE: string;
   PSC_CLIENT_ID: string;
   PSC_CLIENT_SECRET?: string;
+  /** Nome do PSC no intermediário (ex.: REMOTEID). Vazio = PSC direto. */
+  PSC_NOME?: string;
+  /** Médico dono do cadastro do consultório (dr-clientes); só ele busca pacientes ali. */
+  DR_CLIENTES_MEDICO?: string;
   MANTENEDORA_CNPJ: string;
   MODELO_INTERPRETACAO: string;
   RNDS_ATIVO: string;

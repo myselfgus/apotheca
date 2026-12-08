@@ -45,8 +45,9 @@ export async function gravar(db: D1Database, medico_id: string, d: DadosPaciente
 }
 
 /** Busca no cadastro do consultório (dr-clientes) quando o médico tem esse cadastro ligado. */
-export async function buscarNoConsultorio(env: Env, termo: string): Promise<DadosPaciente | null> {
-  if (!env.DR_CLIENTES) return null;
+export async function buscarNoConsultorio(env: Env, termo: string, medico_id: string): Promise<DadosPaciente | null> {
+  // O cadastro do consultório é de um médico só: os outros médicos nunca consultam esses pacientes.
+  if (!env.DR_CLIENTES || !env.DR_CLIENTES_MEDICO || env.DR_CLIENTES_MEDICO !== medico_id) return null;
   const achados = await env.DR_CLIENTES.search(termo);
   const digitos = soDigitos(termo);
   const um = achados.length === 1 ? achados[0] : achados.find((a) => digitos.length === 11 && soDigitos(a.cpf) === digitos);

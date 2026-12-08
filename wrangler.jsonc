@@ -8,7 +8,9 @@
   "vars": {
     "BASE_URL": "https://apotheca.drgustavo.med.br",
     "SNCR_BASE": "https://sncr-api.hmg.apps.anvisa.gov.br/api/v1",
-    "PSC_BASE": "",
+    "PSC_BASE": "https://cloud.certillion.com/css/restful/application",
+    "PSC_NOME": "REMOTEID",
+    "DR_CLIENTES_MEDICO": "CRM-SP-218133",
     "PSC_CLIENT_ID": "",
     "MANTENEDORA_CNPJ": "54252646000195",
     "MODELO_INTERPRETACAO": "@cf/zai-org/glm-5.3",
