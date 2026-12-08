@@ -30,9 +30,14 @@ export async function interpretarPedido(env: Env, texto: string): Promise<Pedido
     response_format: { type: "json_object" },
     max_tokens: 2048,
   } as any)) as any;
-  const bruto = typeof r?.response === "string" ? r.response : JSON.stringify(r?.response ?? r?.choices?.[0]?.message?.content ?? "{}");
-  const json = bruto.slice(bruto.indexOf("{"), bruto.lastIndexOf("}") + 1);
-  const p = JSON.parse(json) as PedidoEstruturado;
+  // Workers AI devolve { response } (texto ou objeto) ou o formato de chat completion { choices[0].message.content }.
+  const conteudo = r?.choices?.[0]?.message?.content ?? r?.response ?? "{}";
+  let p: PedidoEstruturado;
+  if (typeof conteudo === "object") p = conteudo as PedidoEstruturado;
+  else {
+    const t = String(conteudo).replace(/^```(?:json)?\s*|\s*```$/g, "");
+    p = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)) as PedidoEstruturado;
+  }
   p.documentos = (p.documentos ?? []).map((d) => ({ ...d, tipo_sugerido: TIPOS.includes(d.tipo_sugerido as TipoDocumento) ? d.tipo_sugerido : undefined }));
   p.paciente = p.paciente ?? {};
   return p;
