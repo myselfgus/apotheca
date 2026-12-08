@@ -46,9 +46,14 @@ const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO R
 export async function autorizar(request: Request, env: Env & { OAUTH_PROVIDER: any }) {
   const oauth = env.OAUTH_PROVIDER;
   if (request.method === "GET") {
-    const ar = await oauth.parseAuthRequest(request);
-    const c = await oauth.describeConsent(ar);
-    const t = await oauth.beginConsent(ar);
+    let ar, c, t;
+    try {
+      ar = await oauth.parseAuthRequest(request);
+      c = await oauth.describeConsent(ar);
+      t = await oauth.beginConsent(ar);
+    } catch {
+      return pagina("Apotheca", `<h1>Apotheca</h1><p>Esta página abre a partir do aplicativo que vai se conectar ao Apotheca (por exemplo, ao adicionar o conector no Claude).</p>`, undefined, 400);
+    }
     return pagina("Entrar", `<h1>Ligar ${esc(c.clientName ?? "aplicativo")} aos seus documentos</h1>
 <p>O aplicativo poderá emitir e consultar documentos em seu nome. A assinatura de cada documento continua dependendo da sua autorização no app do certificado.</p>
 <form method="post"><input type="hidden" name="handle" value="${esc(t.handle)}">
