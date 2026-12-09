@@ -1,13 +1,25 @@
 <p align="center">
-  <img src="docs/marca/apotheca-logo.svg" alt="Apotheca" width="560">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/marca/voither-fina-escuro.svg">
+    <img src="docs/marca/voither-fina.svg" alt="Voither" width="240">
+  </picture>
 </p>
 
 <p align="center">
-  <img alt="Em produção" src="https://img.shields.io/badge/status-em%20produ%C3%A7%C3%A3o-875806?style=flat-square">
-  <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare-Workers%20%C2%B7%20Agents%20SDK-6b4505?style=flat-square">
-  <img alt="ICP-Brasil" src="https://img.shields.io/badge/assinatura-ICP--Brasil-875806?style=flat-square">
-  <img alt="SNCR Anvisa" src="https://img.shields.io/badge/numera%C3%A7%C3%A3o-SNCR%20%C2%B7%20Anvisa-6b4505?style=flat-square">
-  <img alt="Todos os direitos reservados" src="https://img.shields.io/badge/licen%C3%A7a-todos%20os%20direitos%20reservados-0a0a0a?style=flat-square">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/marca/apotheca-logo-escuro.svg">
+    <img src="docs/marca/apotheca-logo.svg" alt="Voither Apotheca" width="340">
+  </picture>
+</p>
+
+<h1 align="center">Voither Apotheca · documentos médicos emitidos por agentes</h1>
+
+<p align="center">
+  <img alt="Em produção" src="https://img.shields.io/badge/status-em%20produ%C3%A7%C3%A3o-AB7306?style=flat-square">
+  <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare-Workers%20%C2%B7%20Agents%20SDK-AB7306?style=flat-square">
+  <img alt="ICP-Brasil" src="https://img.shields.io/badge/assinatura-ICP--Brasil-AB7306?style=flat-square">
+  <img alt="SNCR Anvisa" src="https://img.shields.io/badge/numera%C3%A7%C3%A3o-SNCR%20%C2%B7%20Anvisa-AB7306?style=flat-square">
+  <img alt="Todos os direitos reservados" src="https://img.shields.io/badge/licen%C3%A7a-todos%20os%20direitos%20reservados-AB7306?style=flat-square">
 </p>
 
 <p align="center">
@@ -26,6 +38,7 @@ Não há tela de preenchimento. O médico pede numa conversa, por voz ou por out
 
 ## Sumário
 
+- [Na Voither](#na-voither)
 - [O que o Apotheca emite](#o-que-o-apotheca-emite)
 - [Como um pedido vira documento](#como-um-pedido-vira-documento)
 - [Arquitetura](#arquitetura)
@@ -41,10 +54,53 @@ Não há tela de preenchimento. O médico pede numa conversa, por voz ou por out
 - [Dados](#dados)
 - [Segurança e privacidade](#segurança-e-privacidade)
 - [Identidade visual](#identidade-visual)
+- [Recursos e dados](#recursos-e-dados)
 - [Tecnologia](#tecnologia)
+- [Comandos](#comandos)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [Normas de referência](#normas-de-referência)
+- [Sobre este repositório](#sobre-este-repositório)
 - [Licença e uso](#licença-e-uso)
+
+## Na Voither
+
+A **Voither** é a plataforma. Cada módulo dela tem um nome, um ícone e uma cor. Este repositório é o **Voither Apotheca** (Worker `apotheca`).
+
+| | Módulo | Papel | Cor | Código público |
+|---|---|---|---|---|
+| <img src="docs/marca/praticien.svg" alt="" height="22"> | Voither Praticien | médico | esmeralda `#00764F` | [StagePraticien](https://github.com/myselfgus/StagePraticien) |
+| <img src="docs/marca/utente.svg" alt="" height="22"> | Voither Utente | paciente | safira `#3A58C3` | [WorkerPatientAgent](https://github.com/myselfgus/WorkerPatientAgent) |
+| <img src="docs/marca/kalender.svg" alt="" height="22"> | Voither Kalender | agenda | água-marinha `#008399` | [StageSchedular](https://github.com/myselfgus/StageSchedular) |
+| <img src="docs/marca/ambiance.svg" alt="" height="22"> | Voither Ambiance | consulta | rubi `#AF283D` | [StageAmbiance](https://github.com/myselfgus/StageAmbiance), [WorkerScribeMeetings](https://github.com/myselfgus/WorkerScribeMeetings) |
+| <img src="docs/marca/sema.svg" alt="" height="22"> | Voither Sema | linguagem | ametista `#7945AB` | [StageSemiolex](https://github.com/myselfgus/StageSemiolex) |
+| <img src="docs/marca/apotheca.svg" alt="" height="22"> | **Voither Apotheca** | prescrição | topázio `#AB7306` | [apotheca](https://github.com/myselfgus/apotheca) |
+| <img src="docs/marca/ward.svg" alt="" height="22"> | Voither Ward | gestão | cornalina `#B64E10` | — |
+| <img src="docs/marca/polypress.svg" alt="" height="22"> | Voither Polypress | mídia | turmalina `#A8347F` | [WorkerMultimodalMedia](https://github.com/myselfgus/WorkerMultimodalMedia) |
+
+Infraestrutura comum aos módulos: [WorkerDevelopWorker](https://github.com/myselfgus/WorkerDevelopWorker), [UsersAccessEntrance](https://github.com/myselfgus/UsersAccessEntrance), [TrainingNewTrainees](https://github.com/myselfgus/TrainingNewTrainees), [LinguisticClinicalCorpus](https://github.com/myselfgus/LinguisticClinicalCorpus), [StageRTT](https://github.com/myselfgus/StageRTT), [StageMCP](https://github.com/myselfgus/StageMCP).
+
+### Com quem este serviço conversa
+
+```mermaid
+flowchart LR
+  n_apotheca(["Voither Apotheca<br/>apotheca"]):::apotheca
+  n_dr_clientes["Voither Utente<br/>dr-clientes"]:::utente
+  n_wsk["PatientAgent<br/>wsk"]:::utente
+  n_dr_doctor["Voither Praticien<br/>dr-doctor"]:::praticien
+  n_tnt["TNT<br/>tnt"]
+  n_apotheca -->|"ClientesRPC"| n_dr_clientes
+  n_apotheca -->|"WskRPC"| n_wsk
+  n_apotheca -->|"DoctorRPC"| n_dr_doctor
+  n_apotheca -->|"TntRpc"| n_tnt
+  n_dr_doctor -->|"ApothecaRpc"| n_apotheca
+  n_wsk -->|"ApothecaRpc"| n_apotheca
+  classDef praticien stroke:#00764F,stroke-width:2px
+  classDef utente stroke:#3A58C3,stroke-width:2px
+  classDef apotheca stroke:#AB7306,stroke-width:2px
+  style n_apotheca stroke-width:4px
+```
+
+As setas vêm das ligações de serviço declaradas no `wrangler.jsonc` deste repositório e dos outros repositórios públicos da Voither. O rótulo da seta é o ponto de entrada chamado (`fetch` quando a chamada é HTTP).
 
 ## O que o Apotheca emite
 
@@ -469,7 +525,7 @@ erDiagram
 
 <p align="center"><img src="docs/marca/apotheca.svg" alt="Taça do Apotheca" width="96"></p>
 
-A marca é a **taça de Hígia** em traço (`#806740`) ao lado do nome Apotheca em Lexend (`#1d1d1f`). Os arquivos estão em [`docs/marca/`](docs/marca): `apotheca-logo.svg` (taça e nome), `apotheca.svg` (só a taça) e `apotheca-512.png`.
+A marca é a **taça de Hígia** em traço (topázio `#AB7306`) ao lado do nome Apotheca em Lexend (`#1d1d1f`). Os arquivos estão em [`docs/marca/`](docs/marca): `apotheca-logo.svg` e `apotheca-logo-escuro.svg` (taça e nome), `apotheca.svg` (só a taça) e `apotheca-512.png`.
 
 <p align="center"><img src="docs/marca/apotheca-paleta.svg" alt="Paleta do Apotheca" width="100%"></p>
 
@@ -493,6 +549,40 @@ A marca é a **taça de Hígia** em traço (`#806740`) ao lado do nome Apotheca 
 
 Os documentos controlados não levam marca, logotipo nem marca-d'água, como a Anvisa exige.
 
+## Recursos e dados
+
+Onde este Worker guarda dados e o que ele usa da Cloudflare, lido do `wrangler.jsonc`.
+
+```mermaid
+flowchart LR
+  W(["Worker<br/>apotheca"])
+  W --- r1[("D1<br/>apotheca")]
+  W --- r2[("D1<br/>clinical-terminology")]
+  W --- r3[("R2<br/>apotheca-docs")]
+  W --- r4[("KV<br/>OAUTH_KV")]
+  W --- r5{{"Durable Object<br/>PrescriberAgent"}}
+  W --- r6[/"Workflow<br/>apotheca-emissao"/]
+  W --- r7["Workers AI"]
+  W --- r8["Agent Memory"]
+  W --- r9["Worker Loader"]
+  W --- r10["Envio de e-mail"]
+  W --- r11["Secrets Store"]
+```
+
+| Recurso | Nome | Binding |
+|---|---|---|
+| D1 | `apotheca` | `DB` |
+| D1 | `clinical-terminology` | `CT` |
+| R2 | `apotheca-docs` | `DOCS` |
+| KV | `OAUTH_KV` | `OAUTH_KV` |
+| Durable Object | `PrescriberAgent` | `PRESCRIBER` |
+| Workflow | `apotheca-emissao` | `EMISSAO` |
+| Workers AI | — | — |
+| Agent Memory | — | — |
+| Worker Loader | — | — |
+| Envio de e-mail | — | — |
+| Secrets Store | — | — |
+
 ## Tecnologia
 
 | Camada | Uso |
@@ -510,6 +600,15 @@ Os documentos controlados não levam marca, logotipo nem marca-d'água, como a A
 | pdf-lib, fontkit, qrcode-generator | PDF, fontes embutidas, QR |
 | PKI.js, asn1js, node-forge | CMS, PAdES, cadeia ICP-Brasil, A1 |
 | Vitest com pool de Workers | testes no runtime da Cloudflare |
+
+## Comandos
+
+| Comando | O que roda |
+|---|---|
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run test` | `vitest run` |
+| `npm run deploy` | `wrangler deploy` |
+| `npm run build:ui` | `node scripts/mcp-app.mjs` |
 
 ## Estrutura do repositório
 
@@ -550,6 +649,11 @@ docs/                 desenho do sistema, especificação do SNCR, marca e exemp
 - **Resolução CFM 2.381/2024** — tipos e conteúdo mínimo dos documentos médicos.
 - **IN ITI 07/2019** e **ADE-ICP-04.01** — assinatura em nuvem e OIDs de documentos de saúde.
 - **Portarias GM/MS 6.100/2024 e 6.093/2024** — registro eletrônico de prescrição na RNDS (envio preparado, desligado).
+
+## Sobre este repositório
+
+- **Estado do código:** este repositório é a própria fonte do Apotheca, no commit `53463c2` de 08/12/2026, sem trocas.
+- **Uso:** público para leitura; todos os direitos reservados. Veja [Licença e uso](#licença-e-uso).
 
 ## Licença e uso
 
