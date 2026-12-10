@@ -36,7 +36,7 @@ export function quantidadeExtenso(q: string) {
 }
 
 /** Nome, concentração e forma do item (campos separados quando vieram do catálogo; senão, da descrição). */
-const unidades = (t: string) => t.replace(/\b(\d[\d.,]*)\s*(MG|MCG|ML|G)\b/g, (_, n, u) => `${n} ${u === "ML" ? "mL" : u.toLowerCase()}`).replace(/\bMG\b/g, "mg");
+export const unidades = (t: string) => t.replace(/\b(\d[\d.,]*)\s*(MG|MCG|ML|G)\b/g, (_, n, u) => `${n} ${u === "ML" ? "mL" : u.toLowerCase()}`).replace(/\bMG\b/g, "mg");
 export function partesDoItem(it: ItemReceita): { nome: string; concentracao: string; forma: string } {
   if (it.substancia) return { nome: it.substancia, concentracao: unidades(it.concentracao ?? ""), forma: it.forma ?? "" };
   const [antes, depois = ""] = it.descricao.split(" — ");

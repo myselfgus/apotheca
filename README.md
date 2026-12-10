@@ -303,6 +303,8 @@ stateDiagram-v2
 
 **Correção de um documento já emitido.** Quando o médico corrige um pedido anterior ("na verdade, faz com 2 caixas"), o PrescriberPaciente emite o documento novo apontando qual ele substitui. O código confere que o antigo é do mesmo médico e do mesmo paciente e que já foi assinado ou entregue. O antigo só sai quando o novo é entregue: entregue vira `substituido`, só assinado vira `cancelado`. O e-mail ao paciente avisa que o anterior foi cancelado, e a página de verificação do antigo mostra que ele foi substituído.
 
+**Paciente sem cadastro ou com dados faltando.** Para cadastrar um paciente novo bastam o nome e o e-mail: o PrescriberPaciente pede o cadastro ao consultório (wsk → dr-clientes), que cria o cadastro e o PatientAgent. CPF, nascimento, sexo e endereço só são exigidos na hora do documento que precisa deles. O que o médico escreveu no pedido entra no cadastro; o CEP completa o endereço e o CPF é conferido pelos dígitos. O que faltar e o médico não deu é pedido ao próprio paciente: ele recebe um e-mail do consultório (com o texto e o link de WhatsApp para o médico mandar também, se quiser) e manda pela página dele, por foto do documento, áudio ou texto. O pedido fica em `aguardando_paciente`; o PrescriberAgent confere a cada 30 minutos, por até 72 horas, e emite sozinho quando os dados chegam. Se não chegarem, o médico recebe um aviso.
+
 Cada mudança de estado gera um evento numa tabela **só de acréscimo**: gatilhos do banco impedem alterar ou apagar, e cada evento leva o hash do anterior, formando uma cadeia verificável.
 
 ## Regras conferidas antes de emitir
@@ -396,6 +398,8 @@ Todo documento tem:
 `https://apotheca.voither.com/d/<código>/<acesso>` mostra a validação do documento e o PDF assinado. A verificação confere a integridade do PDF, a assinatura e a cadeia do certificado até a raiz da ICP-Brasil. O mesmo QR pode ser lido no validar.iti.gov.br.
 
 O paciente recebe por e-mail o link, o código de acesso e o PDF; uma cópia vai para a pasta dele.
+
+**Orientações ao paciente.** Os receituários no modelo oficial da Anvisa (Receita de Controle Especial e notificações) não podem ter o layout mudado. Por isso, junto deles vai uma folha à parte, no layout do Apotheca, sem assinatura e sem valor de receita: o medicamento, como usar, a quantidade, como a farmácia confere (QR code e código de acesso) e o número do SNCR. A folha vai como segundo anexo do e-mail e fica na pasta do paciente, ao lado do receituário.
 
 ## Pontos de acesso
 

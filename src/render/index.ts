@@ -1,3 +1,4 @@
+import { unidades } from "./modelo-anvisa";
 import { LineCapStyle, PDFDocument, PDFName, PDFString, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import qrcode from "qrcode-generator";
@@ -381,7 +382,7 @@ export async function renderizarOrientacoes(r: Registro, baseUrl: string): Promi
     e.rotulo(r.itens.length > 1 ? "Seus medicamentos" : "Seu medicamento");
     for (const it of r.itens) {
       e.garantir(60);
-      e.paragrafo(`${it.descricao}${it.via ? ` · uso ${it.via}` : ""}`, { fonte: f.textoForte, tam: 11.5 });
+      e.paragrafo(`${unidades(it.descricao)}${it.via ? ` · uso ${it.via}` : ""}`, { fonte: f.textoForte, tam: 11.5 });
       const como = [it.dose, it.frequencia, it.duracao_dias ? `por ${it.duracao_dias} dias` : ""].filter(Boolean).join(", ");
       if (como) e.paragrafo(`Como usar: ${como}.`, { tam: 11 });
       if (it.instrucoes) e.paragrafo(it.instrucoes, { tam: 11 });
