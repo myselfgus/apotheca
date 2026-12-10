@@ -16,6 +16,8 @@ import { conferirSubstituicao, diretorio } from "../diretorio";
 import { historico, medicamentosEmUso } from "../dados/historico";
 import { guardarPedido, lembrar, perfilMedico, perfilPaciente } from "./memoria";
 import { marcar, rastrear } from "../rastreio";
+import { avisarMedicoTexto, NOME_CAMPO, pedirDadosPorEmail } from "../entrega";
+import type { CampoCadastro } from "../env";
 
 /** Um pedido de prescrição. Qualquer entrada (DoctorAgent, PatientAgent, MCP, A2A, RPC) chega aqui. */
 export interface EntradaPrescricao {
@@ -41,8 +43,9 @@ export interface DocumentoEmitido {
 }
 
 export interface RespostaPrescricao {
-  /** emitido: assinado e entregue. aguardando: o médico precisa entrar no SNCR ou autorizar a assinatura. pendente: falta dado que só o médico ou o cadastro dá. */
-  estado: "emitido" | "aguardando" | "pendente" | "em_andamento";
+  /** emitido: assinado e entregue. aguardando: o médico precisa entrar no SNCR ou autorizar a assinatura. aguardando_paciente: o paciente
+   * foi avisado para completar o cadastro e o pedido continua sozinho quando os dados chegarem. pendente: falta dado que só o médico dá. */
+  estado: "emitido" | "aguardando" | "aguardando_paciente" | "pendente" | "em_andamento";
   pedido_id: string | null;
   documentos: DocumentoEmitido[];
   /** Link para o médico, quando a emissão espera por ele. */
@@ -56,6 +59,9 @@ export interface RespostaPrescricao {
 const ESTADOS_FINAIS = new Set(["assinado", "entregue", "dispensado", "cancelado"]);
 // aguardando_assinatura é passageiro com o A1 instalado; só para quando o diretório do médico registrou que espera o médico.
 const ESPERA_MAX_MS = 75_000;
+/** Pedido esperando o paciente completar o cadastro: confere a cada 30 min, por até 72 h. */
+const RETOMADA_S = 1800;
+const RETOMADA_MAX_MS = 72 * 3600_000;
 
 const SISTEMA = `Você é o PrescriberAgent do Apotheca. Recebe o pedido de um médico e prepara os documentos que ele pediu (receitas comuns e de controle especial, notificações, atestados, declarações, pedidos de exame, encaminhamentos, relatórios, laudos), para o médico assinar.
 
@@ -72,6 +78,10 @@ Seu trabalho é completar o que falta, pesquisando, sem perguntar ao médico o q
 - Correção: quando o pedido corrige ou muda um documento já emitido para este paciente (\"na verdade\", \"muda para\", \"corrige\", \"troca\"), monte o documento novo completo e ponha em substitui o código do documento antigo (o código está nas respostas anteriores desta conversa ou no historico). O antigo é cancelado sozinho quando o novo for entregue. Renovação ou receita nova não é correção: não use substitui.\n- Memória: memoria guarda o que já aconteceu em pedidos anteriores do médico (como ele costuma prescrever) e do paciente (o que foi pedido e emitido, decisões). Consulte quando o pedido não diz apresentação, quantidade ou posologia, ou quando fala de algo de antes ("o de sempre", "renovar"). O que o médico escreveu no pedido vale mais que a memória. Dose só entra se estiver também no historico ou no PatientAgent; a memória sozinha não basta para dose.
 
 Monte os documentos e chame conferir. Cada recusa diz o campo, a regra e onde buscar: resolva e confira de novo. Quando conferir não tiver recusas, chame emitir uma única vez com o mesmo conteúdo. O DoctorAgent confere e dá o ok antes de qualquer emissão.
+
+Paciente que não está no consultório: quando paciente não acha ninguém e o pedido traz o nome completo e o e-mail do paciente, cadastre com cadastrar_paciente (com os outros dados que o pedido trouxer: WhatsApp, CPF, nascimento, sexo, CEP e número) e siga com o slug devolvido. Sem o e-mail, não cadastre: termine dizendo que falta o e-mail do paciente para fazer o cadastro.
+
+Dados do paciente que o médico escreveu no pedido (CPF, nascimento, sexo, CEP e número, WhatsApp) e que faltam no cadastro: grave com completar_cadastro e chame paciente de novo. Dados que faltam e que o médico não deu (CPF, data de nascimento, sexo, endereço): monte e confira o pedido; se o que impede a emissão são só esses dados, chame pedir_dados_ao_paciente com o que falta. O paciente recebe um e-mail do consultório e manda pela página dele; a emissão continua sozinha quando os dados chegarem. Termine dizendo ao médico, em uma frase, que o paciente foi avisado e o que falta.
 
 Se faltar algo que só o médico ou o cadastro do paciente pode dar (por exemplo: endereço do paciente para receita de controle especial, CPF, qual de dois medicamentos ele quis), não invente: termine dizendo, em uma ou duas frases, exatamente o que falta. Escreva sempre em português, curto, sem explicar como você funciona por dentro.`;
 
@@ -253,6 +263,52 @@ export class PrescriberPaciente extends Think<Env> {
           return limpo({ slug: d.externo_id, nome: d.nome, cpf: d.cpf ? "informado" : "faltando", nascimento: d.nascimento ?? "faltando", sexo: d.sexo, endereco: d.endereco ?? "faltando", email: d.email ? "informado" : "faltando" });
         },
       }),
+      cadastrar_paciente: tool({
+        description: "Cria o cadastro de um paciente novo no consultório (só quando a ferramenta paciente não achou ninguém). Precisa do nome completo e do e-mail; o resto é opcional. Se o e-mail já é de um cadastro, devolve esse cadastro.",
+        inputSchema: z.object({
+          nome: z.string(), email: z.string(),
+          whatsapp: opt(z.string()), cpf: opt(z.string()), nascimento: opt(z.string()).describe("AAAA-MM-DD"), sexo: opt(z.string()),
+          cep: opt(z.string()), numero: opt(z.string()), complemento: opt(z.string()),
+        }),
+        execute: async (a) => {
+          const e = await ag.entrada();
+          if (!env.WSK || env.DR_CLIENTES_MEDICO !== e.medico_id) return { erro: "Este médico não tem cadastro de pacientes ligado ao Apotheca. Diga ao médico que o paciente não está cadastrado." };
+          if (e.simular) return { simulacao: true, aviso: "Teste: nada foi cadastrado. Termine aqui." };
+          return env.WSK.cadastrarPaciente(limpo(a) as any);
+        },
+      }),
+      completar_cadastro: tool({
+        description: "Grava no cadastro do paciente os dados que o médico escreveu no pedido (CPF, nascimento AAAA-MM-DD, sexo, CEP, número, complemento, WhatsApp). O endereço é completado pelo CEP.",
+        inputSchema: z.object({
+          slug: z.string(), cpf: opt(z.string()), nascimento: opt(z.string()), sexo: opt(z.string()), cep: opt(z.string()), numero: opt(z.string()), complemento: opt(z.string()), whatsapp: opt(z.string()),
+        }),
+        execute: async ({ slug, ...campos }) => {
+          const e = await ag.entrada();
+          if (!env.WSK || env.DR_CLIENTES_MEDICO !== e.medico_id) return { erro: "Cadastro do consultório não está ligado a este médico." };
+          if (e.simular) return { simulacao: true };
+          return env.WSK.completarCadastro(slug, limpo(campos) as Record<string, string>);
+        },
+      }),
+      pedir_dados_ao_paciente: tool({
+        description: "Pede ao próprio paciente os dados do cadastro que faltam para emitir (CPF, data de nascimento, sexo, endereço, WhatsApp). Ele recebe um e-mail do consultório e manda pela página dele (foto do documento, áudio ou texto). A emissão continua sozinha quando os dados chegarem.",
+        inputSchema: z.object({
+          slug: z.string().describe("slug do paciente (vem da ferramenta paciente)"),
+          campos: z.array(z.enum(["cpf", "nascimento", "sexo", "endereco", "whatsapp"])).min(1),
+          documento: z.string().describe("O que vai ser emitido, para o paciente entender. Ex.: a receita de agomelatina."),
+        }),
+        execute: async ({ slug, campos, documento }) => {
+          const e = await ag.entrada();
+          if (!env.WSK || env.DR_CLIENTES_MEDICO !== e.medico_id) return { erro: "Este médico não tem página do paciente ligada ao Apotheca. Termine dizendo ao médico o que falta." };
+          if (e.simular) return { simulacao: true, aviso: "Teste: nada foi pedido ao paciente. Termine aqui." };
+          const r = await env.WSK.pedirDadosAoPaciente(slug, campos as CampoCadastro[], documento);
+          if (!r.ok) return { erro: r.erro };
+          if (!r.faltam.length) return { ja_no_cadastro: true, aviso: "Os dados já estão no cadastro: chame paciente de novo e confira." };
+          if (!r.email) return { erro: "O paciente não tem e-mail no cadastro. Termine dizendo ao médico o que falta." };
+          const envio = await pedirDadosPorEmail(env, e.medico_id, { nome: r.nome, email: r.email, whatsapp: r.whatsapp, faltam: r.faltam, motivo: documento, link: r.link });
+          await ag.gravar("aguardando_paciente", { slug, nome: r.nome, campos: r.faltam, desde: new Date().toISOString(), whatsapp_link: envio.whatsapp_link });
+          return { pedido_enviado: true, faltam: r.faltam.map((c) => NOME_CAMPO[c]), email: envio.email_enviado ? "enviado" : "não enviado", aviso: "Termine dizendo ao médico que o paciente foi avisado e o que falta." };
+        },
+      }),
       historico: tool({
         description: "Documentos já emitidos pelo Apotheca para o paciente e os medicamentos em uso, com a última posologia de cada um.",
         inputSchema: refPaciente,
@@ -372,6 +428,31 @@ export class PrescriberPaciente extends Think<Env> {
     return vez;
   }
 
+  /**
+   * O PrescriberAgent chama de tempos em tempos enquanto o pedido espera o paciente completar o cadastro. Com os dados
+   * completos, retoma o mesmo pedido (confere e emite); senão, devolve o que ainda falta.
+   */
+  async retomar(chave: string): Promise<{ pronto: boolean; faltam?: string[]; paciente?: string; resposta?: RespostaPrescricao }> {
+    const vez = this.fila.then(() => this.umaRetomada(chave), () => this.umaRetomada(chave));
+    this.fila = vez.catch(() => undefined);
+    return vez;
+  }
+
+  private async umaRetomada(chave: string) {
+    this.atual = chave;
+    await this.ctx.storage.put("atual", chave);
+    const esp = await this.ler<{ slug: string; nome: string; campos: CampoCadastro[] }>("aguardando_paciente");
+    if (!esp || (await this.ler("emitido"))) return { pronto: true };
+    const faltam = await this.env.WSK?.faltandoNoCadastro(esp.slug, esp.campos).catch(() => null);
+    if (!faltam || faltam.length) return { pronto: false, faltam: (faltam ?? esp.campos).map((c) => NOME_CAMPO[c]), paciente: esp.nome };
+    await this.ctx.storage.delete(await this.k("aguardando_paciente"));
+    const e = await this.entrada();
+    const resposta = await rastrear("prescriber.paciente.retomada", { medico_id: e.medico_id }, () => this.prescreverSemRastreio(e,
+      `${esp.nome} completou o cadastro (${esp.campos.map((c) => NOME_CAMPO[c]).join(", ")}). Retome o último <pedido>: chame paciente de novo, confira e emita.`));
+    if (!(await this.ler("memoria_guardada"))) this.ctx.waitUntil(this.guardarNaMemoria(e, resposta));
+    return { pronto: true, paciente: esp.nome, resposta };
+  }
+
   async limparConversa() {
     const n = (await this.getMessages()).length;
     await this.clearMessages();
@@ -402,14 +483,15 @@ export class PrescriberPaciente extends Think<Env> {
     await this.gravar("memoria_guardada", true);
   }
 
-  private async prescreverSemRastreio(e: EntradaPrescricao): Promise<RespostaPrescricao> {
+  private async prescreverSemRastreio(e: EntradaPrescricao, retomada?: string): Promise<RespostaPrescricao> {
     const salvo = await this.ler<RespostaPrescricao>("resposta");
     if (salvo?.pedido_id) return this.situacao(salvo.pedido_id, salvo.mensagem, false);
-    await this.gravar("entrada", e);
+    if (!retomada) await this.gravar("entrada", e);
     let mensagem = "";
-    if (!(await this.ler("emitido"))) {
+    const jaEsperando = !retomada && !!(await this.ler("aguardando_paciente"));
+    if (!jaEsperando && !(await this.ler("emitido"))) {
       const ref = e.paciente ? Object.entries(limpo(e.paciente)).map(([k, v]) => `${k}: ${v}`).join(", ") : "";
-      const r = await this.runTurn({ input: `<pedido>\n${e.texto}\n</pedido>${ref ? `\nPaciente indicado por quem pediu: ${ref}` : ""}`, mode: "wait" });
+      const r = await this.runTurn({ input: retomada ?? `<pedido>\n${e.texto}\n</pedido>${ref ? `\nPaciente indicado por quem pediu: ${ref}` : ""}`, mode: "wait" });
       // A resposta é o texto depois da última ferramenta (o que vem antes é o modelo narrando o caminho).
       const partes = (r.message?.parts ?? []) as any[];
       const ultimaFerramenta = partes.reduce((i, p, j) => (String(p.type).startsWith("tool") || p.type === "dynamic-tool" ? j : i), -1);
@@ -418,6 +500,14 @@ export class PrescriberPaciente extends Think<Env> {
     }
     const emitido = await this.ler<{ pedido_id: string }>("emitido");
     if (!emitido) {
+      const esperando = await this.ler<{ nome: string; campos: CampoCadastro[]; whatsapp_link: string | null }>("aguardando_paciente");
+      if (esperando) {
+        const falta = esperando.campos.map((c) => NOME_CAMPO[c]).join(", ");
+        return {
+          estado: "aguardando_paciente", pedido_id: null, documentos: [], pendencias: [],
+          mensagem: `${mensagem || `Pedi a ${esperando.nome} por e-mail: ${falta}.`} O documento sai sozinho quando os dados chegarem.${esperando.whatsapp_link ? ` Para avisar também pelo WhatsApp: ${esperando.whatsapp_link}` : ""}`,
+        };
+      }
       const simulacao = await this.ler("simulado");
       const resp: RespostaPrescricao = { estado: "pendente", pedido_id: null, documentos: [], pendencias: [], mensagem: mensagem || "Não foi possível montar o pedido.", ...(simulacao ? { simulacao } : {}) };
       return resp;
@@ -494,8 +584,29 @@ export class PrescriberAgent extends Agent<Env> {
       const nome = e.simular ? `simulacao-${(await this.nomeDoPaciente({ ...e, simular: false })).replace(/^(paciente|pedido)-/, "")}` : await this.nomeDoPaciente(e);
       marcar({ subagente: nome.startsWith("pedido-") ? "pedido" : "paciente" });
       const filho = await this.subAgent(PrescriberPaciente, nome);
-      return filho.prescrever(e);
+      const r = await filho.prescrever(e);
+      const jaAgendado = this.getSchedules().some((x) => x.callback === "retomarPedido" && (x.payload as { chave?: string })?.chave === e.chave);
+      if (r.estado === "aguardando_paciente" && !e.simular && !jaAgendado)
+        await this.schedule(RETOMADA_S, "retomarPedido", { nome, chave: e.chave, medico_id: e.medico_id, ate: Date.now() + RETOMADA_MAX_MS });
+      return r;
     });
+  }
+
+  /** Pedido esperando o paciente: confere a cada 30 min, por até 72 h; avisa o médico do que aconteceu. */
+  async retomarPedido(p: { nome: string; chave: string; medico_id: string; ate: number }) {
+    const filho = await this.subAgent(PrescriberPaciente, p.nome);
+    const r = await filho.retomar(p.chave).catch((err) => ({ pronto: false as const, erro: String(err) }));
+    if (!r.pronto) {
+      if (Date.now() < p.ate) { await this.schedule(RETOMADA_S, "retomarPedido", p); return; }
+      const f = "faltam" in r && r.faltam?.length ? ` Ainda falta: ${r.faltam.join(", ")}.` : "";
+      await avisarMedicoTexto(this.env, p.medico_id, "Pedido parado esperando o paciente", `${"paciente" in r && r.paciente ? r.paciente : "O paciente"} não completou os dados em 72 horas e o pedido não foi emitido.${f}`);
+      return;
+    }
+    const resp = r.resposta;
+    if (!resp) return;
+    if (resp.estado === "aguardando_paciente") { await this.schedule(RETOMADA_S, "retomarPedido", { ...p, ate: Math.max(p.ate, Date.now() + RETOMADA_MAX_MS) }); return; }
+    if (resp.estado === "pendente")
+      await avisarMedicoTexto(this.env, p.medico_id, "Pedido retomado com pendência", `${r.paciente ?? "O paciente"} completou o cadastro, mas o pedido não foi emitido: ${resp.mensagem}`);
   }
 
   /** Nome do subagente: o slug do paciente no consultório (PatientAgent) ou o id dele no Apotheca. */

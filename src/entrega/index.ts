@@ -240,3 +240,50 @@ export async function guardarNaPasta(env: Env, documento_id: string): Promise<st
   if (o) await env.WSK.guardarArquivo({ slug: pac.externo_id, tipo: "receitas", nome: `orientacoes-${nomeArquivo(NOME_TIPO[d.tipo])}-${d.codigo}.pdf`, conteudo: o.buffer.slice(o.byteOffset, o.byteOffset + o.byteLength) as ArrayBuffer, contentType: "application/pdf", origem: "apotheca" }).catch(() => undefined);
   return r.key;
 }
+
+/** Nome dos campos do cadastro, para o paciente e o médico. */
+export const NOME_CAMPO: Record<import("../env").CampoCadastro, string> = {
+  cpf: "CPF", nascimento: "data de nascimento", sexo: "sexo", endereco: "endereço completo (CEP e número)", whatsapp: "WhatsApp", email: "e-mail",
+};
+
+/**
+ * Pede ao paciente os dados que faltam para o documento: e-mail no modelo do consultório (cópia oculta ao médico), com o
+ * link da página do paciente, onde ele manda foto do documento, áudio ou escreve. Devolve o texto e o link de WhatsApp
+ * para o médico mandar, se quiser.
+ */
+export async function pedirDadosPorEmail(env: Env, medico_id: string, p: { nome: string; email: string; whatsapp: string; faltam: import("../env").CampoCadastro[]; motivo: string; link: string }) {
+  const med = await obterMedico(env.DB, medico_id);
+  const quem = med?.tratamento ? `${med.tratamento} ${med.nome}` : med?.nome ?? "";
+  const consultorio = `Consultório ${med?.tratamento === "Dra." ? "da" : "do"} ${quem}`;
+  const primeiro = p.nome.split(" ")[0];
+  const lista = p.faltam.map((c) => NOME_CAMPO[c]).join(", ");
+  const explica = `Para emitir ${p.motivo || "o seu documento"}, ${quem} precisa de alguns dados do seu cadastro: ${lista}.`;
+  const como = "Entre na sua página do consultório com este e-mail. Lá você pode mandar uma foto de um documento com CPF e data de nascimento, um comprovante de endereço, uma mensagem de voz ou escrever. O documento sai assim que os dados chegarem.";
+  const whatsappTexto = `Olá, ${primeiro}. ${explica} Você pode mandar pela sua página do consultório (${p.link}), com foto de um documento, áudio ou por escrito. ${consultorio}.`;
+  let enviado = false;
+  if (env.EMAIL && p.email) {
+    const assunto = `Dados para o seu documento — ${quem}`;
+    const html = layoutApotheca({
+      assunto, base: env.BASE_URL, saudacao: `Olá, ${primeiro}.`, intro: texto(escEmail(explica)),
+      corpo: linha(`${texto(escEmail(como))}${botao(p.link, "Abrir a minha página")}${linkCru(p.link)}`),
+      assinatura: { nome: consultorio }, remetente: env.EMAIL_REMETENTE,
+    });
+    await env.EMAIL.send({
+      to: p.email, from: { email: env.EMAIL_REMETENTE, name: consultorio }, replyTo: med?.email ?? undefined,
+      bcc: med?.email && med.email !== p.email ? med.email : undefined, subject: assunto,
+      text: `Olá, ${primeiro}.\n\n${explica}\n\n${como}\n\n${p.link}\n\n${consultorio}`, html,
+    });
+    enviado = true;
+  }
+  const wa = p.whatsapp ? `https://wa.me/${p.whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(whatsappTexto)}` : null;
+  return { email_enviado: enviado, para: p.email || null, whatsapp_link: wa, whatsapp_texto: whatsappTexto };
+}
+
+/** Aviso ao médico em texto livre (pedido que voltou sozinho depois que o paciente completou os dados). */
+export async function avisarMedicoTexto(env: Env, medico_id: string, assunto: string, corpo: string) {
+  const med = await obterMedico(env.DB, medico_id);
+  if (!med?.email || !env.EMAIL) return false;
+  const html = layoutApotheca({ assunto, base: env.BASE_URL, saudacao: assunto, intro: texto(escEmail(corpo)), corpo: "", assinatura: { nome: "Apotheca" }, remetente: env.EMAIL_REMETENTE });
+  await env.EMAIL.send({ to: med.email, from: remetente(env), subject: assunto, text: corpo, html });
+  return true;
+}

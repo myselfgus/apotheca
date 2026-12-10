@@ -11,6 +11,17 @@ export interface WskRpc extends Rpc.WorkerEntrypointBranded {
   buscarPaciente(termo: string): Promise<Array<{ slug: string; nome: string; cpf: string | null }>>;
   perguntarAoPaciente(slug: string, pergunta: string): Promise<string>;
   guardarArquivo(p: { slug: string; tipo?: string; nome: string; conteudo: ArrayBuffer | Uint8Array | string; contentType?: string; origem: string }): Promise<{ key: string }>;
+  /** Cadastro novo no consultório (nome e e-mail bastam); cria o PatientAgent. */
+  cadastrarPaciente(p: CadastroNovo): Promise<{ ok: true; slug: string; nome: string; novo: boolean; aviso?: string } | { ok: false; erro: string }>;
+  /** Pede ao paciente, na página dele, os dados que faltam (cpf, nascimento, sexo, endereco, whatsapp, email). */
+  pedirDadosAoPaciente(slug: string, campos: CampoCadastro[], motivo: string): Promise<{ ok: true; faltam: CampoCadastro[]; link: string; email: string; whatsapp: string; nome: string } | { ok: false; erro: string }>;
+  faltandoNoCadastro(slug: string, campos: CampoCadastro[]): Promise<CampoCadastro[] | null>;
+  completarCadastro(slug: string, campos: Record<string, string>): Promise<{ ok: true } | { ok: false; erro: string }>;
+}
+export type CampoCadastro = "cpf" | "nascimento" | "sexo" | "endereco" | "whatsapp" | "email";
+export interface CadastroNovo {
+  nome: string; email: string; whatsapp?: string; cpf?: string; nascimento?: string; sexo?: string;
+  cep?: string; logradouro?: string; numero?: string; complemento?: string; bairro?: string; cidade?: string; uf?: string;
 }
 /** O que o PrescriberAgent manda ao DoctorAgent (dr-doctor) para o ok antes de emitir. */
 export interface ConferenciaPrescricao {
