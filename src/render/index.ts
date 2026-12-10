@@ -352,3 +352,77 @@ export async function renderizar(r: Registro, baseUrl: string): Promise<Uint8Arr
   });
   return doc.save({ useObjectStreams: false });
 }
+
+/**
+ * Orientações ao paciente: folha à parte, no layout do Apotheca, que acompanha um receituário no modelo oficial da Anvisa
+ * (RCE, notificações). Não é receita, não é assinada e não muda o documento oficial; explica como usar o medicamento e
+ * como a farmácia confere a receita.
+ */
+export async function renderizarOrientacoes(r: Registro, baseUrl: string): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const f = await carregarFontes(doc);
+  const e = new Escritor(doc, f, false);
+  const pac = r.paciente, pr = r.prescritor;
+  const quem = `${pr.tratamento ? pr.tratamento + " " : ""}${pr.nome}`;
+  const nomeDoc = r.tipo === "RCE" ? "Receita de Controle Especial" : NOME_TIPO[r.tipo];
+  cabecalho(e, r);
+
+  const tamT = 26;
+  e.escrever("Orientações ao paciente", M, e.y - tamT, f.titulo, tamT, TINTA, -0.02);
+  e.y -= tamT + 8;
+  e.paragrafo(`Esta folha acompanha a ${nomeDoc}${r.sncr?.numero ? ` número ${r.sncr.numero}` : ""}, emitida em ${dataBr(r.emitido_em)} por ${quem}. Ela não é a receita e não substitui o documento.`, { tam: 10, cor: APAGADA });
+  e.espaco(14);
+
+  e.rotulo("Paciente");
+  e.paragrafo(pac.nome, { fonte: f.textoForte, tam: 12.5 });
+  e.espaco(14);
+
+  if (r.itens?.length) {
+    e.rotulo(r.itens.length > 1 ? "Seus medicamentos" : "Seu medicamento");
+    for (const it of r.itens) {
+      e.garantir(60);
+      e.paragrafo(`${it.descricao}${it.via ? ` · uso ${it.via}` : ""}`, { fonte: f.textoForte, tam: 11.5 });
+      const como = [it.dose, it.frequencia, it.duracao_dias ? `por ${it.duracao_dias} dias` : ""].filter(Boolean).join(", ");
+      if (como) e.paragrafo(`Como usar: ${como}.`, { tam: 11 });
+      if (it.instrucoes) e.paragrafo(it.instrucoes, { tam: 11 });
+      if (it.quantidade) e.paragrafo(`Quantidade na receita: ${quantidadePorExtenso(it.quantidade)}.`, { tam: 10.5, cor: APAGADA });
+      e.espaco(10);
+    }
+  }
+
+  e.rotulo("Na farmácia");
+  for (const t of [
+    "Leve a receita, impressa ou aberta no celular. Esta folha de orientações não vale como receita.",
+    r.acesso
+      ? `O farmacêutico confere a receita pelo QR code dela ou pelo código de acesso ${r.acesso.slice(0, 3)} ${r.acesso.slice(3)}.`
+      : `O farmacêutico confere a receita pelo QR code dela ou pelo código ${r.codigo}.`,
+    ...(r.sncr?.numero ? ["A receita tem numeração do Sistema Nacional de Controle de Receituários (Anvisa); a farmácia registra a entrega do medicamento nesse sistema."] : []),
+  ]) e.paragrafo(t, { tam: 10.5 });
+  e.espaco(14);
+
+  e.rotulo("Dúvidas");
+  e.paragrafo(`Fale com o consultório${pr.local.telefone ? ` pelo telefone ${pr.local.telefone}` : ""}. Não mude a dose nem pare o medicamento por conta própria.`, { tam: 10.5 });
+
+  // Rodapé: QR da receita (não desta folha) e o lembrete de que a receita é o outro documento.
+  const ALTURA = 110;
+  if (e.y - ALTURA < M) e.novaPagina();
+  const p = e.pagina, topo = M + ALTURA;
+  e.regua(topo, p);
+  const url = urlValidacao(baseUrl, r);
+  const lado = 80, yQr = topo - 14 - lado;
+  desenharQr(p, url, M, yQr, lado, true);
+  link(e.doc, p, M, yQr, lado, lado, url);
+  const x = M + lado + 16, largura = A4[0] - M - x;
+  let y = topo - 16;
+  for (const l of e.linhas(`O QR code abre a ${nomeDoc} em ${url.replace(/^https?:\/\//, "")}.`, 8.5, f.texto, largura)) {
+    p.drawText(l, { x, y: y - 8.5, size: 8.5, font: f.texto, color: APAGADA }); y -= 11;
+  }
+  marcaApotheca(e, p, A4[0] - M, M - 2);
+  e.escrever(`Orientações do documento ${r.codigo}`, M, M - 2, f.numero, 7.5, APAGADA, 0.04, p);
+
+  doc.setTitle(`Orientações ao paciente — ${pac.nome}`);
+  doc.setAuthor(pr.nome);
+  doc.setProducer("Apotheca");
+  doc.setCreationDate(new Date(r.emitido_em));
+  return doc.save();
+}

@@ -5,6 +5,8 @@ import { documentoPorCodigo, type LinhaDocumento } from "../dados/documentos";
 import { paginaValidacao } from "./validacao";
 import { porId } from "../dados/pacientes";
 import { obterMedico } from "../dados/medicos";
+import { renderizarOrientacoes } from "../render";
+import { TIPOS_MODELO_ANVISA } from "../render/modelo-anvisa";
 import { bloco, botao, campo, codigo as codigoGrande, esc as escEmail, forte, layoutApotheca, linha, linkCru, rotulo, texto } from "./email";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -140,6 +142,14 @@ export async function arquivoValidador(env: Env, codigo: string, token: string):
 export const preflight = () => new Response(null, { status: 204, headers: CORS });
 
 /** Envia o documento assinado ao paciente por e-mail, com cópia oculta ao médico. */
+/** Folha de orientações ao paciente (à parte), para os receituários no modelo oficial da Anvisa. */
+async function orientacoes(env: Env, tipo: keyof typeof NOME_TIPO, registro_json: string): Promise<Uint8Array | null> {
+  if (!TIPOS_MODELO_ANVISA.includes(tipo as any)) return null;
+  try { return await renderizarOrientacoes(JSON.parse(registro_json) as Registro, env.BASE_URL); }
+  catch (e) { console.error("orientacoes", String(e)); return null; }
+}
+const nomeArquivo = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-");
+
 export async function enviarAoPaciente(env: Env, documento_id: string): Promise<{ canal: string; destino?: string; resultado: string }> {
   const d = await env.DB.prepare("SELECT * FROM documentos WHERE id = ?").bind(documento_id).first<{ paciente_id: string; medico_id: string; pdf_key: string; codigo: string; tipo: keyof typeof NOME_TIPO; registro_json: string }>();
   if (!d?.pdf_key) return { canal: "email", resultado: "sem_pdf" };
@@ -155,12 +165,13 @@ export async function enviarAoPaciente(env: Env, documento_id: string): Promise<
   const quem = med?.tratamento ? `${med.tratamento} ${med.nome}` : med?.nome ?? "";
   const consultorio = `Consultório ${med?.tratamento === "Dra." ? "da" : "do"} ${quem}`;
   const registroMed = med ? `${med.conselho} ${med.numero}/${med.uf}` : "";
+  const folha = await orientacoes(env, d.tipo as keyof typeof NOME_TIPO, d.registro_json);
   const comoUsar = acesso
     ? `Na farmácia, mostre o documento impresso ou no celular. O farmacêutico lê o QR code e digita o código de acesso ${acessoFormatado(acesso)}.`
     : `Na farmácia, apresente o arquivo ou o código ${d.codigo}.`;
   const html = layoutApotheca({
     assunto: `${nome} — ${quem}`, base: env.BASE_URL, saudacao: `Olá, ${primeiro}.`,
-    intro: texto(`${forte(quem)} emitiu um documento para você, com assinatura digital ICP-Brasil. O PDF está em anexo.${substitui ? ` Ele corrige o documento ${escEmail(substitui)}, que foi cancelado: use só este.` : ""}`),
+    intro: texto(`${forte(quem)} emitiu um documento para você, com assinatura digital ICP-Brasil. O PDF está em anexo${folha ? ", junto com uma folha de orientações sobre como usar o medicamento" : ""}.${substitui ? ` Ele corrige o documento ${escEmail(substitui)}, que foi cancelado: use só este.` : ""}`),
     corpo: bloco(`${campo("Documento", escEmail(nome))}${acesso ? `${rotulo("Código de acesso")}${codigoGrande(acessoFormatado(acesso))}` : campo("Código", escEmail(d.codigo), true)}`)
       + linha(`${texto(escEmail(comoUsar))}${botao(link, "Abrir o documento")}${linkCru(link)}`),
     assinatura: { nome: consultorio, detalhe: registroMed }, remetente: env.EMAIL_REMETENTE,
@@ -176,7 +187,7 @@ O documento também abre em ${link}
 
 ${consultorio}${registroMed ? ` · ${registroMed}` : ""}`,
     html,
-    attachments: [{ content: await obj.arrayBuffer(), filename: `${nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-")}-${d.codigo}.pdf`, type: "application/pdf", disposition: "attachment" }],
+    attachments: [{ content: await obj.arrayBuffer(), filename: `${nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-")}-${d.codigo}.pdf`, type: "application/pdf", disposition: "attachment" }, ...(folha ? [{ content: folha.buffer.slice(folha.byteOffset, folha.byteOffset + folha.byteLength) as ArrayBuffer, filename: `orientacoes-${d.codigo}.pdf`, type: "application/pdf", disposition: "attachment" as const }] : [])],
   });
   return { canal: "email", destino: pac.email, resultado: "enviado" };
 }
@@ -223,5 +234,9 @@ export async function guardarNaPasta(env: Env, documento_id: string): Promise<st
   if (!obj) return null;
   const nome = `${NOME_TIPO[d.tipo].toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-")}-${d.codigo}.pdf`;
   const r = await env.WSK.guardarArquivo({ slug: pac.externo_id, tipo: PASTA_TIPO[d.tipo] ?? "receitas", nome, conteudo: await obj.arrayBuffer(), contentType: "application/pdf", origem: "apotheca" });
+  // Orientações ao paciente ao lado do receituário oficial.
+  const reg = await env.DB.prepare("SELECT registro_json FROM documentos WHERE id = ?").bind(documento_id).first<{ registro_json: string }>();
+  const o = reg ? await orientacoes(env, d.tipo, reg.registro_json) : null;
+  if (o) await env.WSK.guardarArquivo({ slug: pac.externo_id, tipo: "receitas", nome: `orientacoes-${nomeArquivo(NOME_TIPO[d.tipo])}-${d.codigo}.pdf`, conteudo: o.buffer.slice(o.byteOffset, o.byteOffset + o.byteLength) as ArrayBuffer, contentType: "application/pdf", origem: "apotheca" }).catch(() => undefined);
   return r.key;
 }
