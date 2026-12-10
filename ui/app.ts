@@ -5,7 +5,7 @@ type Resposta = { estado: "emitido" | "aguardando" | "pendente" | "em_andamento"
 
 const raiz = document.getElementById("raiz")!;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-const taca = `<svg viewBox="6.3 2.4 11.4 18.3" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10.5h10a5 5 0 0 1-10 0Z"/><path d="M12 15.5V20"/><path d="M9 20h6"/><path d="M13.6 3.2c-1.1-.5-2.4.1-2.4 1.2 0 1.5 2.3 1.4 2.3 2.9 0 1-.9 1.7-2 1.6"/></svg>`;
+const taca = `<svg viewBox="6.3 2.4 12.333 18.3" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.3 20.7L6.3 2.4L11.87 2.4A4.376 4.376 0 0 1 11.87 11.152L6.3 11.152"/><path d="M11.074 11.152L18.633 20.7"/><path d="M18.633 12.743L12.665 20.7"/></svg>`;
 const TITULO: Record<Resposta["estado"], string> = { emitido: "Emitido e assinado", aguardando: "Esperando o médico", pendente: "Falta informação", em_andamento: "Em emissão" };
 const ESTADO_DOC: Record<string, string> = { entregue: "Enviado ao paciente", assinado: "Assinado", aguardando_numeracao: "Esperando numeração", aguardando_assinatura: "Assinando", rascunho: "Rascunho", cancelado: "Cancelado" };
 const app = new App({ name: "Apotheca", version: "0.1.0" });

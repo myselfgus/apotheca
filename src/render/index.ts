@@ -14,6 +14,8 @@ const APAGADA = rgb(82 / 255, 82 / 255, 91 / 255);
 const LINHA = rgb(228 / 255, 228 / 255, 231 / 255);
 const FIOS: RGB[] = [rgb(45 / 255, 91 / 255, 138 / 255), rgb(178 / 255, 79 / 255, 55 / 255), rgb(138 / 255, 109 / 255, 18 / 255)];
 const TOPAZIO = rgb(135 / 255, 88 / 255, 6 / 255);
+/** Cor do logo do Apotheca (Rx). */
+const COR_MARCA = rgb(171 / 255, 115 / 255, 6 / 255);
 
 const extenso = (n: number): string => {
   const u = ["zero","um","dois","três","quatro","cinco","seis","sete","oito","nove","dez","onze","doze","treze","quatorze","quinze","dezesseis","dezessete","dezoito","dezenove"];
@@ -39,8 +41,9 @@ const PROFISSAO: Record<string, string> = { CRM: "Médico", CRO: "Cirurgião-den
 const PROFISSAO_F: Record<string, string> = { CRM: "Médica", CRO: "Cirurgiã-dentista", CRMV: "Médica-veterinária", COREN: "Enfermeira" };
 const de64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-/** Taça de Hígia do Apotheca (viewBox 6.3 2.4 11.4 18.3), em traço. */
-const TACA = ["M7 10.5h10a5 5 0 0 1-10 0Z", "M12 15.5V20", "M9 20h6", "M13.6 3.2c-1.1-.5-2.4.1-2.4 1.2 0 1.5 2.3 1.4 2.3 2.9 0 1-.9 1.7-2 1.6"];
+/** Marca do Apotheca: Rx (viewBox 6.3 2.4 12.333 18.3), em traço. */
+const TACA = ["M6.3 20.7L6.3 2.4L11.87 2.4A4.376 4.376 0 0 1 11.87 11.152L6.3 11.152", "M11.074 11.152L18.633 20.7", "M18.633 12.743L12.665 20.7"];
+const LARG_MARCA = 12.333;
 
 interface Fontes {
   nomeFino: PDFFont; nome: PDFFont; rotulo: PDFFont; rotuloForte: PDFFont;
@@ -113,9 +116,9 @@ class Escritor {
 
 /** Taça do Apotheca bem clara no fundo da página, centrada um pouco abaixo do meio. */
 function marcaDagua(p: PDFPage) {
-  const esc = 15.5, alt = 18.3 * esc, larg = 11.4 * esc;
+  const esc = 15.5, alt = 18.3 * esc, larg = LARG_MARCA * esc;
   const x = (A4[0] - larg) / 2 - 6.3 * esc, yTopo = A4[1] / 2 + alt / 2 - 40;
-  for (const d of TACA) p.drawSvgPath(d, { x, y: yTopo + 2.4 * esc, scale: esc, borderColor: TOPAZIO, borderWidth: 0.55, borderOpacity: 0.06, borderLineCap: LineCapStyle.Round });
+  for (const d of TACA) p.drawSvgPath(d, { x, y: yTopo + 2.4 * esc, scale: esc, borderColor: COR_MARCA, borderWidth: 0.55, borderOpacity: 0.06, borderLineCap: LineCapStyle.Round });
 }
 
 /** Área clicável (link) num retângulo da página. */
@@ -150,8 +153,8 @@ function cabecalho(e: Escritor, r: Registro) {
   e.escrever(p.nome, dir - wNome, yNome, f.nome, tam, TINTA, esp);
   // Marca do Apotheca no canto superior esquerdo, na mesma linha do nome.
   const tamA = 22, escT = 1.32;
-  const xTexto = M + 11.4 * escT + 7;
-  for (const d of TACA) e.pagina.drawSvgPath(d, { x: M - 6.3 * escT, y: yNome - 3 + 18.3 * escT + 2.4 * escT, scale: escT, borderColor: TOPAZIO, borderWidth: 1.05, borderLineCap: LineCapStyle.Round });
+  const xTexto = M + LARG_MARCA * escT + 7;
+  for (const d of TACA) e.pagina.drawSvgPath(d, { x: M - 6.3 * escT, y: yNome - 3 + 18.3 * escT + 2.4 * escT, scale: escT, borderColor: COR_MARCA, borderWidth: 1.05, borderLineCap: LineCapStyle.Round });
   e.escrever("Apotheca", xTexto, yNome, f.nome, tamA, TINTA, esp);
   const yFio = yNome - 12;
   fio(e.pagina, yFio);
@@ -181,7 +184,7 @@ function cabecalhoOficial(e: Escritor, r: Registro) {
   e.espaco(6); e.regua(); e.espaco(14);
 }
 
-/** QR code em vetor (módulos pretos agrupados por linha), com a taça do Apotheca no centro. Correção de erro alta (H). */
+/** QR code em vetor (módulos pretos agrupados por linha), com a marca do Apotheca no centro. Correção de erro alta (H). */
 function desenharQr(p: PDFPage, conteudo: string, x: number, y: number, lado: number, comTaca = true) {
   if (!comTaca) {
     const q = qrcode(0, "M"); q.addData(conteudo); q.make();
@@ -193,7 +196,7 @@ function desenharQr(p: PDFPage, conteudo: string, x: number, y: number, lado: nu
   q.addData(conteudo);
   q.make();
   const n = q.getModuleCount(), m = lado / n;
-  // Área central livre para a taça: ~22% do lado, alinhada aos módulos (cabe na correção H, que recupera até 30%).
+  // Área central livre para a marca: ~22% do lado, alinhada aos módulos (cabe na correção H, que recupera até 30%).
   const livre = Math.round(n * 0.22) | 1, ini0 = Math.floor((n - livre) / 2), fim0 = ini0 + livre;
   const noCentro = (l: number, c: number) => l >= ini0 && l < fim0 && c >= ini0 && c < fim0;
   for (let l = 0; l < n; l++) {
@@ -205,7 +208,7 @@ function desenharQr(p: PDFPage, conteudo: string, x: number, y: number, lado: nu
     }
   }
   // Taça escura, centrada na área livre.
-  const caixa = livre * m, alt = caixa * 0.86, esc = alt / 18.3, larg = 11.4 * esc;
+  const caixa = livre * m, alt = caixa * 0.86, esc = alt / 18.3, larg = LARG_MARCA * esc;
   const cx = x + ini0 * m + (caixa - larg) / 2, topo = y + lado - ini0 * m - (caixa - alt) / 2;
   for (const d of TACA) p.drawSvgPath(d, { x: cx - 6.3 * esc, y: topo + 2.4 * esc, scale: esc, borderColor: TINTA, borderWidth: 1.6, borderLineCap: LineCapStyle.Round });
 }
@@ -215,8 +218,8 @@ function marcaApotheca(e: Escritor, p: PDFPage, xDir: number, yBase: number) {
   const w = e.larguraEspacada("Apotheca", e.f.nome, tam, -0.065);
   const xTexto = xDir - w;
   e.escrever("Apotheca", xTexto, yBase, e.f.nome, tam, TINTA, -0.065, p);
-  const altura = 18.3 * esc, xTaca = xTexto - 11.4 * esc - 5;
-  for (const d of TACA) p.drawSvgPath(d, { x: xTaca - 6.3 * esc, y: yBase - 2.5 + altura + 2.4 * esc, scale: esc, borderColor: TOPAZIO, borderWidth: 1.15, borderLineCap: LineCapStyle.Round });
+  const altura = 18.3 * esc, xTaca = xTexto - LARG_MARCA * esc - 5;
+  for (const d of TACA) p.drawSvgPath(d, { x: xTaca - 6.3 * esc, y: yBase - 2.5 + altura + 2.4 * esc, scale: esc, borderColor: COR_MARCA, borderWidth: 1.15, borderLineCap: LineCapStyle.Round });
 }
 
 /** Endereço da página de validação: com o código de acesso no caminho, abre direto pelo QR ou por um toque. */

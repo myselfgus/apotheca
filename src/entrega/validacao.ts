@@ -6,7 +6,7 @@ import { conferirPdf, type Conferencia } from "../validacao";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const dataHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
-export const TACA = `<svg viewBox="6.3 2.4 11.4 18.3" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10.5h10a5 5 0 0 1-10 0Z"/><path d="M12 15.5V20"/><path d="M9 20h6"/><path d="M13.6 3.2c-1.1-.5-2.4.1-2.4 1.2 0 1.5 2.3 1.4 2.3 2.9 0 1-.9 1.7-2 1.6"/></svg>`;
+export const TACA = `<svg viewBox="6.3 2.4 12.333 18.3" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.3 20.7L6.3 2.4L11.87 2.4A4.376 4.376 0 0 1 11.87 11.152L6.3 11.152"/><path d="M11.074 11.152L18.633 20.7"/><path d="M18.633 12.743L12.665 20.7"/></svg>`;
 export const OK = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e7f3ec"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#1f7a4d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 export const NAO = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#fbeaea"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" fill="none" stroke="#b23a3a" stroke-width="2" stroke-linecap="round"/></svg>`;
 
@@ -15,7 +15,7 @@ export const ESTILO = `
 *{box-sizing:border-box}html,body{margin:0;background:#fff;color:var(--tinta)}
 body{font:400 15px/1.55 "Nunito Sans",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .topo{display:flex;align-items:center;justify-content:center;gap:10px;height:64px;border-bottom:1px solid var(--linha)}
-.topo svg{width:17px;height:27px;color:var(--topazio)}
+.topo svg{width:18px;height:27px;color:#ab7306}
 .topo span{font:200 24px/1 "Lexend",sans-serif;letter-spacing:-.065em}
 main{max-width:560px;margin:0 auto;padding:28px 20px 48px}
 .selo{display:inline-block;font:500 10.5px/1 "Lexend",sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--topazio);background:var(--suave);border-radius:999px;padding:7px 12px}
@@ -104,14 +104,14 @@ ${linkValidador ? `<a class="btn pri" id="iti" href="https://validar.iti.gov.br/
 <p class="copiado" id="copiado"></p>` : ""}
 <p class="iti">Também dá para usar o QR: no VALIDAR, toque em <b>QR Code</b>, aponte para o QR do documento e informe o código de acesso <span class="cod" style="font-size:16px">${acesso.slice(0, 3)} ${acesso.slice(3)}</span>.</p>
 </section>
-<footer>${TACA.replace("<svg", '<svg style="width:10px;height:16px;vertical-align:-3px;color:#875806"')} Apotheca</footer>
+<footer>${TACA.replace("<svg", '<svg style="width:11px;height:16px;vertical-align:-3px;color:#ab7306"')} Apotheca</footer>
 </main>
 <script>const b=document.getElementById("iti");if(b)b.addEventListener("click",()=>{const u=b.dataset.url;navigator.clipboard?.writeText(u).then(()=>{document.getElementById("copiado").textContent="Endereço copiado. Vale por 10 minutos."}).catch(()=>{document.getElementById("copiado").textContent="Endereço: "+u});});</script>
 </body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer" } });
 }
 
-/** Página do Apotheca no mesmo visual da validação (cabeçalho com a taça, fontes e cartões). */
+/** Página do Apotheca no mesmo visual da validação (cabeçalho com a marca, fontes e cartões). */
 export function moldura(titulo: string, corpo: string, status = 200): Response {
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(titulo)} · Apotheca</title><meta name="robots" content="noindex">${LINKS_ICONE}

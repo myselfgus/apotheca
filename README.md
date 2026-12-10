@@ -523,9 +523,9 @@ erDiagram
 
 ## Identidade visual
 
-<p align="center"><img src="docs/marca/apotheca.svg" alt="Taça do Apotheca" width="96"></p>
+<p align="center"><img src="docs/marca/apotheca.svg" alt="Rx do Apotheca" width="96"></p>
 
-A marca é a **taça de Hígia** em traço (topázio `#AB7306`) ao lado do nome Apotheca em Lexend (`#1d1d1f`). Os arquivos estão em [`docs/marca/`](docs/marca): `apotheca-logo.svg` e `apotheca-logo-escuro.svg` (taça e nome), `apotheca.svg` (só a taça) e `apotheca-512.png`.
+A marca é o **Rx** em traço (topázio `#AB7306`) ao lado do nome Apotheca em Lexend (`#1d1d1f`). Os arquivos estão em [`docs/marca/`](docs/marca): `apotheca-logo.svg` e `apotheca-logo-escuro.svg` (Rx e nome), `apotheca.svg` (só o Rx) e `apotheca-512.png`.
 
 <p align="center"><img src="docs/marca/apotheca-paleta.svg" alt="Paleta do Apotheca" width="100%"></p>
 

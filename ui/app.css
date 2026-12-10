@@ -3,7 +3,7 @@
 body{font:400 14px/1.55 "Nunito Sans",var(--font-sans,ui-sans-serif),system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 #raiz{padding:16px;max-width:640px}
 .topo{display:flex;align-items:center;gap:8px;margin:0 0 10px}
-.topo svg{width:14px;height:22px;color:var(--topazio)}
+.topo svg{width:15px;height:22px;color:#ab7306}
 .topo span{font:200 19px/1 "Lexend",sans-serif;letter-spacing:-.065em}
 .estado{font:300 24px/1.15 "Commissioner","Lexend",sans-serif;letter-spacing:-.04em;margin:0 0 10px}
 .e-emitido{color:#1f7a4d}.e-pendente{color:#b23a3a}.e-aguardando{color:var(--topazio)}
