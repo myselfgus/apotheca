@@ -2,6 +2,7 @@ import type { Env } from "../env";
 import { classificar, cid as buscarCid, listaPorNome, resolver, tipoPorLista, ehRet } from "../catalogo";
 import { NOTIFICACOES, type ItemReceita, type PacienteRegistro, type Prescritor, type Recusa, type Registro, type TipoDocumento } from "../dominio/tipos";
 import type { PedidoEstruturado } from "../ia/interpretar";
+import { dataDoComparecimento, ehData, hojeSaoPaulo, hora } from "../ia/decisoes";
 
 export type Rascunho = { tipo: TipoDocumento; registro: Omit<Registro, "documento_id" | "codigo">; recusas: Recusa[] };
 
@@ -67,13 +68,16 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
     }
     const tipo: TipoDocumento | undefined = d.tipo_sugerido ?? (d.exames?.length ? "SOLICITACAO_EXAMES" : d.afastamento_dias ? "ATESTADO_AFASTAMENTO" : d.destino ? "ENCAMINHAMENTO" : d.comparecimento ? "DECLARACAO_COMPARECIMENTO" : undefined);
     if (!tipo) { out.push({ tipo: "RELATORIO_CIRCUNSTANCIADO", registro: { ...base, tipo: "RELATORIO_CIRCUNSTANCIADO", texto: d.texto }, recusas: [{ campo: "tipo", regra: "Tipo de documento não identificado no pedido", onde_buscar: "pedido" }] }); continue; }
-    const hoje = agora.slice(0, 10);
+    // Dia de hoje em São Paulo (agora vem em UTC: depois das 21h a data UTC já é o dia seguinte).
+    const hoje = hojeSaoPaulo(new Date(agora));
+    const c = d.comparecimento;
+    const dataComparecimento = !c?.data ? hoje : ehData(c.data) ? c.data : ((await dataDoComparecimento(env, c.data, hoje).catch(() => undefined)) ?? ""); // sem dia certo, o validador pede a data
     out.push({
       tipo,
       registro: {
         ...base, tipo, motivo, exames: d.exames, texto: d.texto, destino: d.destino, substitui: d.substitui,
         afastamento: d.afastamento_dias ? { dias: d.afastamento_dias, inicio: hoje } : undefined,
-        comparecimento: d.comparecimento ? { data: d.comparecimento.data ?? hoje, inicio: d.comparecimento.inicio ?? "", fim: d.comparecimento.fim ?? "" } : undefined,
+        comparecimento: c ? { data: dataComparecimento, inicio: hora(c.inicio) ?? "", fim: hora(c.fim) ?? "" } : undefined,
       },
       recusas: [],
     });

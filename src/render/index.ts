@@ -1,4 +1,4 @@
-import { unidades } from "./modelo-anvisa";
+import { nomeEAtivo, partesDoItem } from "./modelo-anvisa";
 import { LineCapStyle, PDFDocument, PDFName, PDFString, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import qrcode from "qrcode-generator";
@@ -49,16 +49,19 @@ const LARG_MARCA = 12.333;
 interface Fontes {
   nomeFino: PDFFont; nome: PDFFont; rotulo: PDFFont; rotuloForte: PDFFont;
   titulo: PDFFont; texto: PDFFont; textoForte: PDFFont; numero: PDFFont; numeroForte: PDFFont;
+  /** Voz simbólica (League Spartan) e corpo em Commissioner: hierarquia do receituário simples. */
+  destaque: PDFFont; destaqueForte: PDFFont; corpo: PDFFont; corpoForte: PDFFont;
 }
 
 async function carregarFontes(doc: PDFDocument): Promise<Fontes> {
   doc.registerFontkit(fontkit);
   const e = (b: string) => doc.embedFont(de64(b), { subset: true });
-  const [nomeFino, nome, rotulo, rotuloForte, titulo, texto, textoForte, numero, numeroForte] = await Promise.all([
+  const [nomeFino, nome, rotulo, rotuloForte, titulo, texto, textoForte, numero, numeroForte, destaque, destaqueForte, corpo, corpoForte] = await Promise.all([
     e(F.LEXEND_150), e(F.LEXEND_200), e(F.LEXEND_300), e(F.LEXEND_500), e(F.COMMISSIONER_300),
     e(F.NUNITO_400), e(F.NUNITO_700), e(F.FAMILJEN_400), e(F.FAMILJEN_500),
+    e(F.LEAGUE_SPARTAN_600), e(F.LEAGUE_SPARTAN_700), e(F.COMMISSIONER_400), e(F.COMMISSIONER_600),
   ]);
-  return { nomeFino, nome, rotulo, rotuloForte, titulo, texto, textoForte, numero, numeroForte };
+  return { nomeFino, nome, rotulo, rotuloForte, titulo, texto, textoForte, numero, numeroForte, destaque, destaqueForte, corpo, corpoForte };
 }
 
 /** Troca o que a fonte não tem por equivalente simples, para nada sair como quadrado vazio. */
@@ -72,7 +75,13 @@ class Escritor {
   y = A4[1] - M;
   pagina: PDFPage;
   /** Modelo oficial da Anvisa (notificações e receituário de controle especial): sem logotipo, marca-d'água nem cabeçalho comercial. */
-  constructor(public doc: PDFDocument, public f: Fontes, public oficial = false) { this.pagina = doc.addPage(A4); if (!oficial) marcaDagua(this.pagina); }
+  constructor(public doc: PDFDocument, public f: Fontes, public oficial = false, public tamanho: [number, number] = A4) {
+    this.pagina = doc.addPage(tamanho);
+    this.y = tamanho[1] - M;
+    if (!oficial) marcaDagua(this.pagina, tamanho[0], tamanho[1]);
+  }
+  /** Largura da página atual: o receituário simples é mais estreito, para o celular. */
+  get largura() { return this.pagina.getSize().width; }
 
   /** Texto com espaçamento entre letras (em fração do tamanho, como letter-spacing em em). */
   larguraEspacada(t: string, fonte: PDFFont, tam: number, esp = 0) {
@@ -95,12 +104,12 @@ class Escritor {
     }
     return out;
   }
-  novaPagina() { this.pagina = this.doc.addPage(A4); if (!this.oficial) marcaDagua(this.pagina); this.y = A4[1] - M; }
+  novaPagina() { this.pagina = this.doc.addPage(this.tamanho); if (!this.oficial) marcaDagua(this.pagina, this.tamanho[0], this.tamanho[1]); this.y = this.tamanho[1] - M; }
   garantir(altura: number) { if (this.y - altura < M + 24) this.novaPagina(); }
   paragrafo(t: string, o: { fonte?: PDFFont; tam?: number; x?: number; cor?: RGB; entrelinha?: number } = {}) {
     const fonte = o.fonte ?? this.f.texto, tam = o.tam ?? 10.5, x = o.x ?? M, cor = o.cor ?? TINTA;
     const passo = tam * (o.entrelinha ?? 1.45);
-    for (const l of this.linhas(t, tam, fonte, A4[0] - M - x)) {
+    for (const l of this.linhas(t, tam, fonte, this.largura - M - x)) {
       this.garantir(passo);
       this.pagina.drawText(l, { x, y: this.y - tam, size: tam, font: fonte, color: cor });
       this.y -= passo;
@@ -112,13 +121,13 @@ class Escritor {
     this.y -= 15;
   }
   espaco(n = 8) { this.y -= n; }
-  regua(y = this.y, pagina = this.pagina) { pagina.drawLine({ start: { x: M, y }, end: { x: A4[0] - M, y }, thickness: 0.6, color: LINHA }); }
+  regua(y = this.y, pagina = this.pagina) { pagina.drawLine({ start: { x: M, y }, end: { x: this.largura - M, y }, thickness: 0.6, color: LINHA }); }
 }
 
 /** Taça do Apotheca bem clara no fundo da página, centrada um pouco abaixo do meio. */
-function marcaDagua(p: PDFPage) {
+function marcaDagua(p: PDFPage, larguraPag = A4[0], alturaPag = A4[1]) {
   const esc = 15.5, alt = 18.3 * esc, larg = LARG_MARCA * esc;
-  const x = (A4[0] - larg) / 2 - 6.3 * esc, yTopo = A4[1] / 2 + alt / 2 - 40;
+  const x = (larguraPag - larg) / 2 - 6.3 * esc, yTopo = alturaPag / 2 + alt / 2 - 40;
   for (const d of TACA) p.drawSvgPath(d, { x, y: yTopo + 2.4 * esc, scale: esc, borderColor: COR_MARCA, borderWidth: 0.55, borderOpacity: 0.06, borderLineCap: LineCapStyle.Round });
 }
 
@@ -130,8 +139,8 @@ function link(doc: PDFDocument, p: PDFPage, x: number, y: number, w: number, h: 
 }
 
 /** Fio do cabeçalho: cinza na maior parte e, no fim, os três fios de luz do site (azul, terracota, ocre). */
-function fio(p: PDFPage, y: number) {
-  const x0 = M, x1 = A4[0] - M, n = 160;
+function fio(p: PDFPage, y: number, larguraPag = A4[0]) {
+  const x0 = M, x1 = larguraPag - M, n = 160;
   const mistura = (a: RGB, b: RGB, t: number) => rgb(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t);
   const paradas: Array<[number, RGB]> = [[0, LINHA], [0.62, LINHA], [0.8, FIOS[0]], [0.92, FIOS[1]], [1, FIOS[2]]];
   for (let i = 0; i < n; i++) {
@@ -144,7 +153,7 @@ function fio(p: PDFPage, y: number) {
 }
 
 function cabecalho(e: Escritor, r: Registro) {
-  const p = r.prescritor, f = e.f, dir = A4[0] - M;
+  const p = r.prescritor, f = e.f, dir = e.largura - M;
   const tam = 20, esp = -0.065;
   const trat = p.tratamento ? `${p.tratamento} ` : "";
   const wTrat = trat ? e.larguraEspacada(trat, f.nomeFino, tam, esp) : 0;
@@ -158,19 +167,20 @@ function cabecalho(e: Escritor, r: Registro) {
   for (const d of TACA) e.pagina.drawSvgPath(d, { x: M - 6.3 * escT, y: yNome - 3 + 18.3 * escT + 2.4 * escT, scale: escT, borderColor: COR_MARCA, borderWidth: 1.05, borderLineCap: LineCapStyle.Round });
   e.escrever("Apotheca", xTexto, yNome, f.nome, tamA, TINTA, esp);
   const yFio = yNome - 12;
-  fio(e.pagina, yFio);
+  fio(e.pagina, yFio, e.largura);
   const prof = [(/^dra\.?$/i.test(p.tratamento ?? "") ? PROFISSAO_F : PROFISSAO)[p.conselho] ?? "", p.especialidade ?? ""].filter(Boolean).join(" · ");
   let y = yFio - 17;
   if (prof) { e.escrever(prof, dir - e.larguraEspacada(prof, f.rotulo, 12, 0.01), y, f.rotulo, 12, APAGADA, 0.01); y -= 15; }
   const reg = `${p.conselho} ${p.numero}/${p.uf}${p.rqe ? ` · RQE ${p.rqe}` : ""}`;
   e.escrever(reg, dir - e.larguraEspacada(reg, f.numero, 10, 0.06), y, f.numero, 10, APAGADA, 0.06);
   y -= 13;
-  const local = [p.local.nome, p.local.endereco, p.local.telefone].filter(Boolean).join(" · ");
-  if (local) for (const l of e.linhas(local, 8, f.texto, LARGURA * 0.75)) {
-    e.escrever(l, dir - f.texto.widthOfTextAtSize(l, 8), y, f.texto, 8, APAGADA);
-    y -= 10.5;
+  // Só o endereço do consultório — sem o nome e sem o telefone: o nome já aparece na linha de cima.
+  const local = p.local.endereco ?? "";
+  if (local) for (const l of e.linhas(local, 9.5, f.corpo, (e.largura - 2 * M) * 0.75)) {
+    e.escrever(l, dir - f.corpo.widthOfTextAtSize(l, 9.5), y, f.corpo, 9.5, APAGADA);
+    y -= 12;
   }
-  if (p.local.cnes) { const c = `CNES ${p.local.cnes}`; e.escrever(c, dir - f.texto.widthOfTextAtSize(c, 8), y, f.texto, 8, APAGADA); y -= 10.5; }
+  if (p.local.cnes) { const c = `CNES ${p.local.cnes}`; e.escrever(c, dir - f.corpo.widthOfTextAtSize(c, 9.5), y, f.corpo, 9.5, APAGADA); y -= 12; }
   e.y = y - 22;
 }
 
@@ -179,7 +189,8 @@ function cabecalhoOficial(e: Escritor, r: Registro) {
   const p = r.prescritor;
   e.rotulo("Identificação do emitente");
   e.paragrafo(`${p.nome} · ${p.conselho} ${p.numero}/${p.uf}${p.rqe ? ` · RQE ${p.rqe}` : ""}`, { fonte: e.f.textoForte, tam: 11.5 });
-  const local = [p.local.nome, p.local.endereco, p.local.telefone].filter(Boolean).join(" · ");
+  // Só o endereço do consultório — sem o nome e sem o telefone: o nome já aparece na linha de cima.
+  const local = p.local.endereco ?? "";
   if (local) e.paragrafo(local, { tam: 9.5, cor: APAGADA });
   if (p.local.cnes) e.paragrafo(`CNES ${p.local.cnes}`, { tam: 9.5, cor: APAGADA });
   e.espaco(6); e.regua(); e.espaco(14);
@@ -187,30 +198,29 @@ function cabecalhoOficial(e: Escritor, r: Registro) {
 
 /** QR code em vetor (módulos pretos agrupados por linha), com a marca do Apotheca no centro. Correção de erro alta (H). */
 function desenharQr(p: PDFPage, conteudo: string, x: number, y: number, lado: number, comTaca = true) {
-  if (!comTaca) {
-    const q = qrcode(0, "M"); q.addData(conteudo); q.make();
-    const n = q.getModuleCount(), m = lado / n;
-    for (let l = 0; l < n; l++) { let c = 0; while (c < n) { if (!q.isDark(l, c)) { c++; continue; } const ini = c; while (c < n && q.isDark(l, c)) c++; p.drawRectangle({ x: x + ini * m, y: y + lado - (l + 1) * m, width: (c - ini) * m + 0.05, height: m + 0.05, color: rgb(0, 0, 0) }); } }
-    return;
-  }
-  const q = qrcode(0, "H");
+  // Zona de silêncio de 4 módulos e módulos nítidos: QR limpo e minimalista, sem perder leitura.
+  const margem = 5;
+  const tintaQr = rgb(0.2, 0.21, 0.24);
+  const q = qrcode(0, comTaca ? "H" : "M");
   q.addData(conteudo);
   q.make();
-  const n = q.getModuleCount(), m = lado / n;
-  // Área central livre para a marca: ~22% do lado, alinhada aos módulos (cabe na correção H, que recupera até 30%).
+  const n = q.getModuleCount(), m = lado / (n + margem * 2);
+  const x0 = x + margem * m, y0 = y + margem * m;
+  // Área central livre para a marca: ~22% do lado (cabe na correção H, que recupera até 30%).
   const livre = Math.round(n * 0.22) | 1, ini0 = Math.floor((n - livre) / 2), fim0 = ini0 + livre;
-  const noCentro = (l: number, c: number) => l >= ini0 && l < fim0 && c >= ini0 && c < fim0;
+  const noCentro = (l: number, c: number) => comTaca && l >= ini0 && l < fim0 && c >= ini0 && c < fim0;
   for (let l = 0; l < n; l++) {
     let c = 0;
     while (c < n) {
       if (!q.isDark(l, c) || noCentro(l, c)) { c++; continue; }
       const ini = c; while (c < n && q.isDark(l, c) && !noCentro(l, c)) c++;
-      p.drawRectangle({ x: x + ini * m, y: y + lado - (l + 1) * m, width: (c - ini) * m + 0.05, height: m + 0.05, color: rgb(0, 0, 0) });
+      p.drawRectangle({ x: x0 + ini * m, y: y0 + (n - l - 1) * m, width: (c - ini) * m + 0.05, height: m + 0.05, color: tintaQr });
     }
   }
+  if (!comTaca) return;
   // Taça escura, centrada na área livre.
   const caixa = livre * m, alt = caixa * 0.86, esc = alt / 18.3, larg = LARG_MARCA * esc;
-  const cx = x + ini0 * m + (caixa - larg) / 2, topo = y + lado - ini0 * m - (caixa - alt) / 2;
+  const cx = x0 + ini0 * m + (caixa - larg) / 2, topo = y0 + (n - ini0) * m - (caixa - alt) / 2;
   for (const d of TACA) p.drawSvgPath(d, { x: cx - 6.3 * esc, y: topo + 2.4 * esc, scale: esc, borderColor: TINTA, borderWidth: 1.6, borderLineCap: LineCapStyle.Round });
 }
 
@@ -235,7 +245,8 @@ function rodape(e: Escritor, r: Registro, baseUrl: string) {
   e.regua(topo, p);
   const url = urlValidacao(baseUrl, r);
   const lado = 94, xQr = M, yQr = topo - 14 - lado;
-  desenharQr(p, url, xQr, yQr, lado, !e.oficial);
+  // QR plano no rodapé (sem a taça no centro): minimalista e legível até em tela de celular.
+  desenharQr(p, url, xQr, yQr, lado, false);
   link(e.doc, p, xQr, yQr, lado, lado, url);
 
   const x = xQr + lado + 16, largura = A4[0] - M - x;
@@ -247,7 +258,7 @@ function rodape(e: Escritor, r: Registro, baseUrl: string) {
     y -= 28;
   }
   const curto = url.replace(/^https?:\/\//, "");
-  const instrucao = `Aponte a câmera do celular para o QR code, ou toque nele, para ver a validação deste documento em ${curto}. Na farmácia, o QR também pode ser lido no validar.iti.gov.br ou no aplicativo Validar QR Code, informando o código de acesso.`;
+  const instrucao = `Validação em ${curto}.`;
   for (const l of e.linhas(instrucao, 8, f.texto, largura)) {
     p.drawText(l, { x, y: y - 8, size: 8, font: f.texto, color: APAGADA });
     if (l.includes(curto.slice(0, 20))) link(e.doc, p, x, y - 10, largura, 10.5, url);
@@ -255,7 +266,7 @@ function rodape(e: Escritor, r: Registro, baseUrl: string) {
   }
   y -= 3;
   const quem = `${r.prescritor.tratamento ? r.prescritor.tratamento + " " : ""}${r.prescritor.nome}`;
-  const emissao = `Emitido em ${dataBr(r.emitido_em)}, às ${horaBr(r.emitido_em)} (horário de Brasília), por ${quem}, com assinatura digital ICP-Brasil.`;
+  const emissao = `Emitido em ${dataBr(r.emitido_em)}, às ${horaBr(r.emitido_em)}, por ${quem}, com assinatura digital ICP-Brasil.`;
   for (const l of e.linhas(emissao, 8, f.texto, largura)) { p.drawText(l, { x, y: y - 8, size: 8, font: f.texto, color: APAGADA }); y -= 10.5; }
 
   if (!e.oficial) marcaApotheca(e, p, A4[0] - M, M - 2);
@@ -285,7 +296,7 @@ export async function renderizar(r: Registro, baseUrl: string): Promise<Uint8Arr
 
   // Paciente
   e.rotulo("Paciente");
-  e.paragrafo(pac.nome, { fonte: f.textoForte, tam: 12.5 });
+  e.paragrafo(pac.nome, { fonte: f.corpoForte, tam: 13 });
   const idade = pac.nascimento ? Math.floor((Date.now() - new Date(pac.nascimento).getTime()) / 31557600000) : null;
   const dados = [
     [pac.cpf && `CPF ${mascaraCpf(pac.cpf)}`, pac.cns && `CNS ${pac.cns}`].filter(Boolean).join(" · "),
@@ -293,21 +304,22 @@ export async function renderizar(r: Registro, baseUrl: string): Promise<Uint8Arr
     controlado ? endereco(pac.endereco) : "",
     pac.responsavel ? `Responsável: ${pac.responsavel.nome}${pac.responsavel.cpf ? ` · CPF ${mascaraCpf(pac.responsavel.cpf)}` : ""}` : "",
   ].filter(Boolean);
-  for (const d of dados) e.paragrafo(d, { tam: 9.5, cor: APAGADA });
+  for (const d of dados) e.paragrafo(d, { tam: 12, cor: APAGADA, fonte: f.corpo });
   e.espaco(16);
 
   if (r.itens?.length) {
-    e.rotulo("Prescrição");
+    e.escrever("PRESCRIÇÃO", M, e.y - 9.5, f.destaque, 9.5, APAGADA, 0.16);
+    e.y -= 18;
     r.itens.forEach((it, i) => {
       e.garantir(48);
       const n = `${i + 1}.`;
       e.escrever(n, M, e.y - 11.5, f.numeroForte, 11, TINTA);
-      e.paragrafo(`${it.descricao}${it.via ? ` · uso ${it.via}` : ""}`, { fonte: f.textoForte, tam: 11.5, x: M + 18 });
+      e.paragrafo(`${it.descricao}${it.via ? ` · uso ${it.via}` : ""}`, { fonte: f.corpoForte, tam: 11.5, x: M + 18 });
       const q = it.quantidade ? (controlado ? quantidadePorExtenso(it.quantidade) : it.quantidade) : "";
       if (q) e.paragrafo(`Quantidade: ${q}`, { x: M + 18, tam: 10.5 });
       const poso = [it.dose, it.frequencia, it.duracao_dias ? `por ${it.duracao_dias} dias` : ""].filter(Boolean).join(", ");
       if (poso) e.paragrafo(poso, { x: M + 18, tam: 10.5 });
-      if (it.instrucoes) e.paragrafo(it.instrucoes, { x: M + 18, tam: 10.5, cor: APAGADA });
+      if (it.instrucoes) e.paragrafo(it.instrucoes, { x: M + 18, tam: 10.5, cor: APAGADA, fonte: f.corpo });
       e.espaco(10);
     });
   }
@@ -355,75 +367,77 @@ export async function renderizar(r: Registro, baseUrl: string): Promise<Uint8Arr
 }
 
 /**
- * Orientações ao paciente: folha à parte, no layout do Apotheca, que acompanha um receituário no modelo oficial da Anvisa
- * (RCE, notificações). Não é receita, não é assinada e não muda o documento oficial; explica como usar o medicamento e
- * como a farmácia confere a receita.
+ * Via do paciente: primeira página do PDF de um receituário no modelo oficial da Anvisa (RCE, notificações),
+ * no layout do Apotheca, com marca d'água. Traz o medicamento (concentração e forma), como usar, a quantidade
+ * por extenso e como a farmácia confere a receita (QR code, código de acesso, numeração SNCR). Deixa claro,
+ * no alto, que não é a receita válida — a receita é o modelo oficial numerado no SNCR, nas páginas seguintes —
+ * e não tem assinatura nem espaço de assinatura.
  */
-export async function renderizarOrientacoes(r: Registro, baseUrl: string): Promise<Uint8Array> {
+/**
+ * Página 1 do PDF de controle especial e das notificações: receituário simples no layout do Apotheca,
+ * como uma receita comum — cabeçalho do médico e do consultório, paciente, prescrição com apresentação,
+ * quantidade e posologia, data e assinatura do prescritor. Sem texto ensinando a usar, a ir à farmácia ou
+ * a conferir o QR: as vias oficiais da Anvisa vêm nas páginas seguintes do mesmo PDF.
+ */
+/**
+ * Receituário simples do Apotheca — o MESMO documento do receituário avulso: A4, mesmo cabeçalho, mesma
+ * hierarquia League Spartan/Commissioner, mesmo rodapé enxuto e QR. É a página 1 do PDF de controle especial
+ * e das notificações, sem estreitar, sem mudar proporção e sem formato de celular (ordem do Dr. Gustavo).
+ */
+export async function renderizarReceitaSimples(r: Registro, baseUrl: string): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const f = await carregarFontes(doc);
   const e = new Escritor(doc, f, false);
   const pac = r.paciente, pr = r.prescritor;
-  const quem = `${pr.tratamento ? pr.tratamento + " " : ""}${pr.nome}`;
-  const nomeDoc = r.tipo === "RCE" ? "Receita de Controle Especial" : NOME_TIPO[r.tipo];
   cabecalho(e, r);
 
   const tamT = 26;
-  e.escrever("Orientações ao paciente", M, e.y - tamT, f.titulo, tamT, TINTA, -0.02);
+  e.escrever("Receita", M, e.y - tamT, f.titulo, tamT, TINTA, -0.02);
   e.y -= tamT + 8;
-  e.paragrafo(`Esta folha acompanha a ${nomeDoc}${r.sncr?.numero ? ` número ${r.sncr.numero}` : ""}, emitida em ${dataBr(r.emitido_em)} por ${quem}. Ela não é a receita e não substitui o documento.`, { tam: 10, cor: APAGADA });
   e.espaco(14);
 
   e.rotulo("Paciente");
-  e.paragrafo(pac.nome, { fonte: f.textoForte, tam: 12.5 });
-  e.espaco(14);
+  e.paragrafo(pac.nome, { fonte: f.corpoForte, tam: 13 });
+  const idade = pac.nascimento ? Math.floor((Date.now() - new Date(pac.nascimento).getTime()) / 31557600000) : null;
+  for (const d of [
+    [pac.cpf && `CPF ${mascaraCpf(pac.cpf)}`, pac.cns && `CNS ${pac.cns}`].filter(Boolean).join(" · "),
+    idade !== null ? `${idade} anos` : "",
+    endereco(pac.endereco),
+  ].filter(Boolean) as string[]) e.paragrafo(d, { tam: 12, cor: APAGADA, fonte: f.corpo });
+  e.espaco(16);
 
   if (r.itens?.length) {
-    e.rotulo(r.itens.length > 1 ? "Seus medicamentos" : "Seu medicamento");
-    for (const it of r.itens) {
-      e.garantir(60);
-      e.paragrafo(`${unidades(it.descricao)}${it.via ? ` · uso ${it.via}` : ""}`, { fonte: f.textoForte, tam: 11.5 });
-      const como = [it.dose, it.frequencia, it.duracao_dias ? `por ${it.duracao_dias} dias` : ""].filter(Boolean).join(", ");
-      if (como) e.paragrafo(`Como usar: ${como}.`, { tam: 11 });
-      if (it.instrucoes) e.paragrafo(it.instrucoes, { tam: 11 });
-      if (it.quantidade) e.paragrafo(`Quantidade na receita: ${quantidadePorExtenso(it.quantidade)}.`, { tam: 10.5, cor: APAGADA });
+    e.escrever("PRESCRIÇÃO", M, e.y - 9.5, f.destaque, 9.5, APAGADA, 0.16);
+    e.y -= 18;
+    r.itens.forEach((it, i) => {
+      e.garantir(48);
+      e.escrever(`${i + 1}.`, M, e.y - 11.5, f.numeroForte, 11, TINTA);
+      const partes = partesDoItem(it);
+      // Nome comercial primeiro, em negrito; princípio ativo depois, entre parênteses e em corpo menor.
+      const { nome, ativo } = nomeEAtivo(it);
+      e.paragrafo([`${nome}${ativo ? ` (${ativo})` : ""}`, partes.concentracao, partes.forma, it.via ? `uso ${it.via}` : ""].filter(Boolean).join(" · "), { fonte: f.corpoForte, tam: 11.5, x: M + 18 });
+      if (it.quantidade) e.paragrafo(`Quantidade: ${quantidadePorExtenso(it.quantidade)}`, { x: M + 18, tam: 10.5, fonte: f.corpo });
+      const poso = [it.dose, it.frequencia, it.duracao_dias ? `por ${it.duracao_dias} dias` : ""].filter(Boolean).join(", ");
+      if (poso) e.paragrafo(`Posologia: ${poso}`, { x: M + 18, tam: 10.5, fonte: f.corpo });
+      if (it.instrucoes) e.paragrafo(it.instrucoes, { x: M + 18, tam: 10.5, cor: APAGADA, fonte: f.corpo });
       e.espaco(10);
-    }
+    });
   }
 
-  e.rotulo("Na farmácia");
-  for (const t of [
-    "Leve a receita, impressa ou aberta no celular. Esta folha de orientações não vale como receita.",
-    r.acesso
-      ? `O farmacêutico confere a receita pelo QR code dela ou pelo código de acesso ${r.acesso.slice(0, 3)} ${r.acesso.slice(3)}.`
-      : `O farmacêutico confere a receita pelo QR code dela ou pelo código ${r.codigo}.`,
-    ...(r.sncr?.numero ? ["A receita tem numeração do Sistema Nacional de Controle de Receituários (Anvisa); a farmácia registra a entrega do medicamento nesse sistema."] : []),
-  ]) e.paragrafo(t, { tam: 10.5 });
-  e.espaco(14);
+  e.espaco(16);
+  e.garantir(96);
+  e.paragrafo(dataBr(r.emitido_em), { tam: 11, fonte: f.corpo });
+  const yAss = e.y - 40;
+  e.pagina.drawLine({ start: { x: M, y: yAss }, end: { x: M + 230, y: yAss }, thickness: 0.6, color: LINHA });
+  e.escrever(`${pr.tratamento ? `${pr.tratamento} ` : ""}${pr.nome}`, M, yAss - 13, f.corpoForte, 10.5, TINTA);
+  e.escrever(`${pr.conselho} ${pr.numero}/${pr.uf}${pr.especialidade ? ` · ${pr.especialidade}` : ""}`, M, yAss - 24, f.corpo, 8.5, APAGADA, 0.04);
 
-  e.rotulo("Dúvidas");
-  e.paragrafo(`Fale com o consultório${pr.local.telefone ? ` pelo telefone ${pr.local.telefone}` : ""}. Não mude a dose nem pare o medicamento por conta própria.`, { tam: 10.5 });
+  // O mesmo rodapé do receituário avulso: QR, código de acesso, validação e identificação do documento.
+  rodape(e, r, baseUrl);
 
-  // Rodapé: QR da receita (não desta folha) e o lembrete de que a receita é o outro documento.
-  const ALTURA = 110;
-  if (e.y - ALTURA < M) e.novaPagina();
-  const p = e.pagina, topo = M + ALTURA;
-  e.regua(topo, p);
-  const url = urlValidacao(baseUrl, r);
-  const lado = 80, yQr = topo - 14 - lado;
-  desenharQr(p, url, M, yQr, lado, true);
-  link(e.doc, p, M, yQr, lado, lado, url);
-  const x = M + lado + 16, largura = A4[0] - M - x;
-  let y = topo - 16;
-  for (const l of e.linhas(`O QR code abre a ${nomeDoc} em ${url.replace(/^https?:\/\//, "")}.`, 8.5, f.texto, largura)) {
-    p.drawText(l, { x, y: y - 8.5, size: 8.5, font: f.texto, color: APAGADA }); y -= 11;
-  }
-  marcaApotheca(e, p, A4[0] - M, M - 2);
-  e.escrever(`Orientações do documento ${r.codigo}`, M, M - 2, f.numero, 7.5, APAGADA, 0.04, p);
-
-  doc.setTitle(`Orientações ao paciente — ${pac.nome}`);
+  doc.setTitle(`Receita — ${pac.nome}`);
   doc.setAuthor(pr.nome);
   doc.setProducer("Apotheca");
   doc.setCreationDate(new Date(r.emitido_em));
-  return doc.save();
+  return doc.save({ useObjectStreams: false });
 }

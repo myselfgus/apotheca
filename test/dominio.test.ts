@@ -29,7 +29,7 @@ describe("catálogo: lista 344 → tipo", () => {
 
 describe("SNCR", () => {
   it("monta o login com client_url codificado", () => {
-    expect(urlLogin("https://h/api/v1", "https://apotheca.drgustavo.med.br/entrar/sncr/CRM-SP-1/n")).toBe("https://h/api/v1/auth/login?client_url=https%3A%2F%2Fapotheca.drgustavo.med.br%2Fentrar%2Fsncr%2FCRM-SP-1%2Fn");
+    expect(urlLogin("https://h/api/v1", "https://apotheca.exemplo.med.br/entrar/sncr/CRM-SP-1/n")).toBe("https://h/api/v1/auth/login?client_url=https%3A%2F%2Fapotheca.exemplo.med.br%2Fentrar%2Fsncr%2FCRM-SP-1%2Fn");
   });
   it("extrai números de respostas aninhadas sem duplicar", () => {
     expect(extrairNumeros({ numeracoes: [{ numero: "SP123" }, { numero: "SP124" }], numero: "SP123" })).toEqual(["SP123", "SP124"]);

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apotheca — suas receitas</title>
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@300&family=Familjen+Grotesk:wght@500&family=Lexend:wght@200;300;500&family=Nunito+Sans:ital,wght@0,400;0,600;0,700;0,800;1,400&family=Schibsted+Grotesk:wght@500&display=swap">
+<link rel="stylesheet" href="./componentes.css">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121110);--tinta:light-dark(#0a0a0a,#f2efe9);--apagada:light-dark(#52525b,#b3ada3);--rotulo:light-dark(#71717a,#a8a29e);
+--linha:light-dark(#e4e4e7,#34312c);--suave:light-dark(#f7f2ea,#1f1b15);--creme-linha:light-dark(#e9dcc6,#4a3d28);
+--acento:light-dark(#875806,#d8a548);--sobre-acento:light-dark(#ffffff,#1a1208);--toque:light-dark(#6b4505,#e8b960);--rx:#ab7306;
+--ok:light-dark(#1f7a4d,#5fc493);--falta:light-dark(#b23a3a,#ef8a8a);
+--caixa:light-dark(#ffffff,#1a1816);--sombra-1:0 0 0 .5px rgba(24,24,27,.06),0 1px 3px rgba(24,24,27,.05);
+--brilho-fio:0 0 3px #ab730699;--vidro:light-dark(rgba(255,255,255,.35),rgba(255,255,255,.05));--vidro-forte:light-dark(rgba(255,255,255,.62),rgba(255,255,255,.09));--sombra-vidro:inset 0 0 0 1px light-dark(rgba(255,255,255,.78),rgba(255,255,255,.08)),inset 0 1px 0 light-dark(rgba(255,255,255,.98),rgba(255,255,255,.12)),0 0 0 .5px light-dark(rgba(17,17,27,.12),rgba(255,255,255,.14)),0 1px 2px rgba(17,17,27,.07),0 4px 12px -4px rgba(17,17,27,.18);--luz-caixa:6%;
+--curva-assentar:cubic-bezier(.2,.8,.2,1);--curva-conteudo:cubic-bezier(.25,.46,.45,.94)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--tinta)}
+body{font:400 16px/1.55 "Nunito Sans",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip;min-height:100dvh}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acento);outline-offset:2px}
+.fio{position:fixed;top:0;left:5%;right:5%;height:1px;z-index:30;pointer-events:none;border-radius:2px;
+background:linear-gradient(90deg,transparent,var(--acento) 22%,var(--acento) 50%,var(--acento) 78%,transparent);box-shadow:var(--brilho-fio);
+animation:acende .7s var(--curva-assentar) both}
+@keyframes acende{from{opacity:0;transform:scaleX(0)}to{opacity:1;transform:scaleX(1)}}
+main{width:100%;max-width:860px;margin:0 auto;padding:0 20px;display:flex;flex-direction:column;min-height:100dvh}
+#topo{padding:22px 0 6px;display:flex;justify-content:center;position:relative}
+.marca{display:inline-flex;align-items:center;gap:8px;color:var(--tinta)}
+.marca svg{width:16px;height:24px;color:var(--rx)}
+.marca span{font:200 21px/1 "Lexend",sans-serif;letter-spacing:-.065em}
+#controles{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:10px 0 4px}
+#tela{flex:1 0 auto;padding:12px 0 24px}
+#base{position:sticky;bottom:0;z-index:20;padding:12px 0 calc(14px + env(safe-area-inset-bottom));
+background:linear-gradient(to top,var(--bg) 70%,transparent)}
+#entrada{width:100%;max-width:720px;margin:0 auto}
+.caixa{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:flex-end;gap:4px;padding:8px;
+background:var(--caixa);border:1px solid var(--linha);border-radius:20px;box-shadow:var(--sombra-1);transition:border-color .15s}
+.caixa>*{position:relative;z-index:1}
+.caixa::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;opacity:0;border-radius:inherit;
+border-bottom:1px solid var(--acento);filter:drop-shadow(0 -1px 3px color-mix(in srgb,var(--acento) 70%,transparent));
+-webkit-mask-image:linear-gradient(90deg,transparent 4%,#000 22%,#000 78%,transparent 96%);mask-image:linear-gradient(90deg,transparent 4%,#000 22%,#000 78%,transparent 96%);
+transition:opacity .7s var(--curva-conteudo)}
+.caixa:focus-within::after{opacity:1}
+#pergunta{flex:1;border:0;outline:0;resize:none;background:transparent;color:var(--tinta);font:400 17px/1.5 "Nunito Sans",sans-serif;padding:10px 6px;max-height:35vh;min-height:44px}
+#pergunta::placeholder{color:var(--rotulo)}
+#enviar{background:var(--acento);color:var(--sobre-acento)}
+#enviar:hover{background:var(--toque);color:var(--sobre-acento)}
+#enviar[hidden]{display:none}
+
+@media (max-width:767px){
+ .fio{left:3%;right:3%}
+ main{padding:0 14px}
+}
+@media (prefers-reduced-motion:reduce){
+ .fio{animation:none!important}
+}
+</style>
+</head>
+<body>
+<div class="fio" aria-hidden="true"></div>
+<main>
+  <div id="topo">
+    <span class="marca">
+      <svg viewBox="6.3 2.4 12.333 18.3" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.3 20.7L6.3 2.4L11.87 2.4A4.376 4.376 0 0 1 11.87 11.152L6.3 11.152"/><path d="M11.074 11.152L18.633 20.7"/><path d="M18.633 12.743L12.665 20.7"/></svg>
+      <span>Apotheca</span>
+    </span>
+  </div>
+
+  <div id="controles" role="group" aria-label="Como ver as receitas">
+    <button class="ctl vidro" type="button" data-vista="lista" aria-pressed="true">Lista</button>
+    <button class="ctl vidro" type="button" data-vista="tabela" aria-pressed="false">Tabela</button>
+    <button class="ctl vidro" type="button" data-vista="quadro" aria-pressed="false">Quadro</button>
+    <button class="ctl vidro" type="button" id="so-mes" aria-pressed="false">Só as deste mês</button>
+  </div>
+
+  <section id="tela" aria-live="polite"></section>
+
+  <div id="base">
+    <form id="entrada" autocomplete="off">
+      <div class="caixa">
+        <textarea id="pergunta" rows="1" placeholder="Pergunte sobre suas receitas" aria-label="Pergunta sobre suas receitas"></textarea>
+        <button class="ic" id="enviar" type="submit" aria-label="Perguntar" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>
+        </button>
+      </div>
+    </form>
+  </div>
+</main>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

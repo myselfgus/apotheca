@@ -101,7 +101,7 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   if (num?.entrar) {
     // O SNCR só aceita client_url em domínio .br: confere o redirecionamento com o domínio de produção.
     const u = new URL(num.entrar); const cu = new URL(u.searchParams.get("client_url"));
-    u.searchParams.set("client_url", `https://apotheca.drgustavo.med.br${cu.pathname}`);
+    u.searchParams.set("client_url", `https://apotheca.exemplo.med.br${cu.pathname}`);
     const l = await fetch(u, { redirect: "manual" });
     ok("SNCR (treinamento) aceita o login e redireciona ao gov.br", l.status === 302 && /acesso\..*anvisa\.gov\.br.*kc_idp_hint=govbr/.test(l.headers.get("location") ?? ""), `${l.status} ${(l.headers.get("location") ?? "").slice(0, 120)}`);
     const t = await fetch(`${u.origin}${u.pathname.replace(/login$/, "token")}?session_id=invalida`);

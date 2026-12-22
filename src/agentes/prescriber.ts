@@ -1,14 +1,17 @@
 import { Think, type TurnContext } from "@cloudflare/think";
 import { Agent } from "agents";
-import { tool } from "ai";
-import { createWorkersAI } from "workers-ai-provider";
+import { tool, wrapLanguageModel, type LanguageModelMiddleware } from "ai";
+import { createAI } from "agents/models/ai-sdk";
+import { createAnthropic } from "@ai-sdk/anthropic";
 import { z } from "zod";
 import type { Env } from "../env";
 import { buscar, cid as buscarCid } from "../catalogo";
 import { obterMedico, prescritor } from "../dados/medicos";
 import { paraRegistro, porCpf, porNome, type DadosPaciente } from "../dados/pacientes";
+import { linhasDoRegistro } from "../dominio/linhas";
 import { NOME_TIPO, TIPOS, type PacienteRegistro, type Recusa, type Registro, type TipoDocumento } from "../dominio/tipos";
 import type { PedidoEstruturado } from "../ia/interpretar";
+import { pesquisarWeb } from "../ia/pesquisa";
 import { validar } from "../validador";
 import { linkEntrarSncr } from "../acesso/sncr";
 import { montar } from "./montagem";
@@ -17,6 +20,9 @@ import { historico, medicamentosEmUso } from "../dados/historico";
 import { guardarPedido, lembrar, perfilMedico, perfilPaciente } from "./memoria";
 import { marcar, rastrear } from "../rastreio";
 import { avisarMedicoTexto, NOME_CAMPO, pedirDadosPorEmail } from "../entrega";
+import { resumir, type EventoAndamento, type Fase } from "../pagina/passos";
+import { atenderPagina } from "../pagina/conversa";
+import type { Connection, ConnectionContext, WSMessage } from "agents";
 import type { CampoCadastro } from "../env";
 
 /** Um pedido de prescrição. Qualquer entrada (DoctorAgent, PatientAgent, MCP, A2A, RPC) chega aqui. */
@@ -54,6 +60,70 @@ export interface RespostaPrescricao {
   mensagem: string;
   /** Só em simulação: os documentos como sairiam. */
   simulacao?: unknown;
+  /** Dúvida que só o médico decide, com respostas prontas: o cartão mostra cada resposta como um botão. */
+  opcoes?: { pergunta: string; respostas: string[] };
+  /** O médico parou o pedido antes de emitir (botão de parar da página). */
+  parado?: boolean;
+}
+
+/** A Anthropic só aceita id de ferramenta com letras, números, _ e - (o Workers AI grava ids com "::cf-wai-tool-call::").
+ *  Troca o resto por "_", igual na chamada da ferramenta e na resposta dela: a conversa guardada continua valendo com qualquer modelo. */
+const idDeFerramenta = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, "_");
+const idsDeFerramenta: LanguageModelMiddleware = {
+  specificationVersion: "v4",
+  transformParams: async ({ params }) => {
+    // Pedido atual: começa na última mensagem do médico com texto. O raciocínio (thinking) dos pedidos anteriores sai: a Anthropic
+    // só aceita um bloco de thinking na conversa exata em que ele nasceu, e a conversa guardada muda (ids, limpeza das 80 mensagens).
+    let atual = -1;
+    params.prompt.forEach((m, i) => { if (m.role === "user" && Array.isArray(m.content) && m.content.some((p: any) => p?.type === "text")) atual = i; });
+    const prompt = params.prompt.flatMap((m, i): any[] => {
+      if (!Array.isArray(m.content)) return [m];
+      let partes = m.content.map((p: any) => (typeof p?.toolCallId === "string" ? { ...p, toolCallId: idDeFerramenta(p.toolCallId) } : p));
+      if (m.role === "assistant" && i < atual) partes = partes.filter((p: any) => p?.type !== "reasoning");
+      return partes.length ? [{ ...m, content: partes }] : [];
+    });
+    // Cache de prompt do Claude: ferramentas e instruções (a primeira mensagem de sistema vem depois das ferramentas) ficam
+    // no cache por 1 hora; a conversa que cresce fica no cache automático de 5 minutos (cache_control no pedido). A reserva
+    // do Workers AI ignora as opções da Anthropic.
+    const iSistema = prompt.findIndex((m: any) => m.role === "system");
+    if (iSistema >= 0) {
+      const s = prompt[iSistema];
+      prompt[iSistema] = { ...s, providerOptions: { ...s.providerOptions, anthropic: { ...s.providerOptions?.anthropic, cacheControl: { type: "ephemeral", ttl: "1h" } } } };
+    }
+    const providerOptions = { ...params.providerOptions, anthropic: { ...(params.providerOptions?.anthropic ?? {}), cacheControl: { type: "ephemeral" } } };
+    return { ...params, prompt: prompt as typeof params.prompt, providerOptions: providerOptions as typeof params.providerOptions };
+  },
+};
+
+/** Modelo do PrescriberAgent pelo AI Gateway: Claude (claude-...) no formato Anthropic Messages, com a chave da Anthropic guardada
+ *  no gateway; ou um modelo do Workers AI (@cf/...). Se o modelo falhar antes de responder, a reserva (DeepSeek V4.1 Flash) responde. */
+function modeloPrescritor(env: Env, id: string) {
+  const ai = createAI({ binding: env.AI, id: env.AI_GATEWAY_ID || "novo", metadata: { app: "apotheca", etapa: "prescritor" } });
+  const reserva = env.MODELO_PRESCRITOR_RESERVA || "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
+  const opcoes = id === reserva ? {} : { fallback: [reserva as `@cf/${string}`] };
+  const modelo = id.startsWith("claude-") ? ai(createAnthropic({ apiKey: "cloudflare" })(id), opcoes) : ai(id as any, opcoes);
+  return wrapLanguageModel({ model: modelo, middleware: idsDeFerramenta });
+}
+
+/** Posologia registrada no clinical-terminology: regimes de dose ligados às indicações do princípio ativo (pelo nome, pela marca ou por um apelido). */
+async function posologiaRegistrada(env: Env, termo: string) {
+  const norm = termo.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  if (norm.length < 3) return { erro: "Termo curto demais." };
+  const like = `%${norm}%`;
+  const r = await env.CT.prepare(
+    `WITH ing AS (
+       SELECT id FROM drug_ingredients WHERE name_norm LIKE ?1
+       UNION SELECT pi.ingredient_id FROM drug_product_ingredients pi JOIN drug_products p ON p.id = pi.product_id WHERE p.brand_norm LIKE ?1
+       UNION SELECT ingredient_id FROM drug_aliases WHERE normalized_form LIKE ?1 AND ingredient_id IS NOT NULL
+     )
+     SELECT g.name AS ativo, i.condition AS indicacao, i.cid_code AS cid, i.label_status AS origem, r.population AS populacao, r.route AS via,
+            r.dose_initial AS dose_inicial, r.dose_maintenance AS dose_manutencao, r.dose_target AS dose_alvo, r.dose_max AS dose_maxima,
+            r.interval AS intervalo, r.duration AS duracao, substr(r.source_text, 1, 300) AS texto
+     FROM drug_dosing_regimens r JOIN drug_indications i ON i.id = r.indication_id JOIN drug_ingredients g ON g.id = i.ingredient_id
+     WHERE i.ingredient_id IN (SELECT id FROM ing)
+     GROUP BY g.name, i.condition, r.population, r.route, r.dose_initial, r.interval
+     LIMIT 20`).bind(like).all();
+  return r.results.length ? r.results : { aviso: "Sem posologia registrada no clinical-terminology para esse termo. Procure a bula registrada na Anvisa com pesquisar_web." };
 }
 
 const ESTADOS_FINAIS = new Set(["assinado", "entregue", "dispensado", "cancelado"]);
@@ -69,25 +139,27 @@ Você atende sempre o mesmo paciente: a conversa traz os pedidos anteriores dele
 
 Seu trabalho é completar o que falta, pesquisando, sem perguntar ao médico o que dá para descobrir:
 - Paciente: use a ferramenta paciente (o PatientAgent de cada paciente traz o cadastro do consultório). Se houver mais de um candidato, escolha pelo que o pedido diz (nome completo, CPF); se continuar ambíguo, pare e diga quais são.
+- Marca: se o médico disse o nome comercial (mesmo com o princípio ativo entre parênteses), a receita sai com esse nome comercial. Não troque pelo princípio ativo nem pelo genérico.
 - Medicamento: use medicamento para achar a apresentação (concentração, forma, via) e a lista da Portaria 344. Quando o médico não disse a concentração ou a forma, use a mesma da receita anterior do paciente; senão, a apresentação mais comum disponível. Para o que a busca pronta não cobre, consulte terminologia (banco clinical-terminology, só leitura).
-- Dose: quando o médico disse a dose, use a dele. Quando o pedido não traz a dose (por exemplo, "renovar a receita de X"), a dose vem de uma receita anterior deste paciente: historico e perguntar_patient_agent (consultas, memória e as receitas da Memed guardadas em arquivos/receitas). Nunca escolha a dose pela bula. Sem receita anterior, pare e diga que falta a dose.
-- Frequência, duração e quantidade que o médico não disse: da receita anterior; senão, da bula (pesquisar_web). Calcule a quantidade pela posologia e pela duração.
+- Dose: quando o médico disse a dose, use a dele. Quando o pedido não traz a dose (por exemplo, "renovar a receita de X"), a dose vem de uma receita anterior deste paciente com o mesmo medicamento ou com a mesma substância em outro produto (por exemplo, outra testosterona injetável): historico e perguntar_patient_agent (consultas, memória e as receitas da Memed guardadas em arquivos/receitas). Sem receita anterior, use a posologia registrada para esse medicamento: posologia (clinical-terminology) e a bula registrada na Anvisa (pesquisar_web); quando a bula der uma faixa, use a dose usual de manutenção que ela indica. Nunca pare por falta de dose: o médico só muda o padrão quando diz.
+- Frequência e duração que o médico não disse: da receita anterior do mesmo medicamento ou da mesma substância; senão, a posologia registrada (posologia e a bula registrada na Anvisa, pesquisar_web).
+- Quantidade: quando o médico não disse a quantidade nem a duração, é uma embalagem do produto. Quando ele disse a duração, calcule a quantidade pela posologia e pela duração.
 - Limites: controle especial vai até 60 dias de tratamento por receita (antiepilépticos e antiparkinsonianos até 6 meses). Nunca divida um medicamento em mais de um item ou documento para passar do limite: monte até o limite e diga que o resto vai numa próxima receita.
-- CID: use cid quando o médico der o diagnóstico em palavras.
+- CID: use cid quando o médico der o diagnóstico em palavras. Quando o médico não deu CID nem diagnóstico, complete você o CID: pelo diagnóstico já registrado do paciente (historico, perguntar_patient_agent) ou pela indicação do medicamento na bula registrada na Anvisa, e use cid para achar o código. Nunca pare por falta de CID.
 - Dados públicos que faltarem: pesquisar_web.
 - Correção: quando o pedido corrige ou muda um documento já emitido para este paciente (\"na verdade\", \"muda para\", \"corrige\", \"troca\"), monte o documento novo completo e ponha em substitui o código do documento antigo (o código está nas respostas anteriores desta conversa ou no historico). O antigo é cancelado sozinho quando o novo for entregue. Renovação ou receita nova não é correção: não use substitui.\n- Memória: memoria guarda o que já aconteceu em pedidos anteriores do médico (como ele costuma prescrever) e do paciente (o que foi pedido e emitido, decisões). Consulte quando o pedido não diz apresentação, quantidade ou posologia, ou quando fala de algo de antes ("o de sempre", "renovar"). O que o médico escreveu no pedido vale mais que a memória. Dose só entra se estiver também no historico ou no PatientAgent; a memória sozinha não basta para dose.
 
-Monte os documentos e chame conferir. Cada recusa diz o campo, a regra e onde buscar: resolva e confira de novo. Quando conferir não tiver recusas, chame emitir uma única vez com o mesmo conteúdo. O DoctorAgent confere e dá o ok antes de qualquer emissão.
+Seja proativo: apresentação, dose, frequência, duração, quantidade e CID nunca são motivo para parar nem para perguntar ao médico, mesmo quando o paciente não tem nada no histórico. Procure você: historico, perguntar_patient_agent, memoria, medicamento, posologia, terminologia e pesquisar_web. Se uma fonte falhar ou vier vazia, use a seguinte. Se nenhuma trouxer, use a posologia usual para adultos da bula registrada na Anvisa desse medicamento e diga na mensagem final, em uma frase, a posologia que usou. Só termine sem emitir quando faltar um dado do cadastro do paciente que a receita exige ou quando o pedido deixar em dúvida qual medicamento é.\n\nMonte os documentos e chame conferir. Cada recusa diz o campo, a regra e onde buscar: resolva e confira de novo. Quando conferir não tiver recusas, chame emitir uma única vez com o mesmo conteúdo. O DoctorAgent confere e dá o ok antes de qualquer emissão.
 
 Paciente que não está no consultório: quando paciente não acha ninguém e o pedido traz o nome completo e o e-mail do paciente, cadastre com cadastrar_paciente (com os outros dados que o pedido trouxer: WhatsApp, CPF, nascimento, sexo, CEP e número) e siga com o slug devolvido. Sem o e-mail, não cadastre: termine dizendo que falta o e-mail do paciente para fazer o cadastro.
 
 Dados do paciente que o médico escreveu no pedido (CPF, nascimento, sexo, CEP e número, WhatsApp) e que faltam no cadastro: grave com completar_cadastro e chame paciente de novo. Dados que faltam e que o médico não deu (CPF, data de nascimento, sexo, endereço): monte e confira o pedido; se o que impede a emissão são só esses dados, chame pedir_dados_ao_paciente com o que falta. O paciente recebe um e-mail do consultório e manda pela página dele; a emissão continua sozinha quando os dados chegarem. Termine dizendo ao médico, em uma frase, que o paciente foi avisado e o que falta.
 
-Se faltar algo que só o médico ou o cadastro do paciente pode dar (por exemplo: endereço do paciente para receita de controle especial, CPF, qual de dois medicamentos ele quis), não invente: termine dizendo, em uma ou duas frases, exatamente o que falta. Escreva sempre em português, curto, sem explicar como você funciona por dentro.`;
+Dúvida que só o médico decide e que a pesquisa não resolve (por exemplo, qual de dois medicamentos ele quis, ou qual de duas apresentações quando nenhuma fonte decide): não pare com uma pergunta em texto. Chame oferecer_opcoes com a pergunta e de 2 a 4 respostas prontas, cada uma completa o bastante para você emitir sem perguntar de novo (medicamento, apresentação e posologia), e termine em uma frase. O médico escolhe uma resposta com um clique.\n\nQuando o pedido trouxer "Resposta do médico", essa resposta decide a dúvida: siga com ela e emita, sem perguntar de novo.\n\nSe faltar algo do cadastro do paciente que só o paciente ou o médico pode dar (por exemplo: endereço do paciente para receita de controle especial, CPF), não invente: termine dizendo, em uma ou duas frases, exatamente o que falta. Escreva sempre em português, curto, sem explicar como você funciona por dentro.`;
 
 const opt = <T extends z.ZodTypeAny>(t: T) => t.nullish();
 const item = z.object({
-  medicamento: z.string().describe("Nome do medicamento como o médico pediu ou como está no catálogo."),
+  medicamento: z.string().describe("Nome do medicamento. Se o médico disse a marca (ex.: Lyberdia), mande a marca exatamente como ele disse, nunca trocada pelo princípio ativo; senão, o princípio ativo como está no catálogo."),
   concentracao: opt(z.string()), forma: opt(z.string()), via: opt(z.string()),
   dose: opt(z.string()), frequencia: opt(z.string()), duracao_dias: opt(z.number()), quantidade: opt(z.string()), instrucoes: opt(z.string()),
 });
@@ -206,9 +278,12 @@ function resumoRascunho(tipo: TipoDocumento, reg: Registro, recusas: Recusa[]) {
 export class PrescriberPaciente extends Think<Env> {
   maxSteps = 30;
   chatRecovery = false as any;
+  /** Agent tracing (OTLP): os spans dos turnos, das chamadas de modelo e das ferramentas vão para o Observability.
+   *  content: true é a decisão do Dr. Gustavo (18/12/2026): o conteúdo dos prompts e das respostas é gravado. */
+  tracing = { exporter: this.env.OTLP, content: true };
 
   getModel() {
-    return createWorkersAI({ binding: this.env.AI })(this.env.MODELO_PRESCRITOR as any);
+    return modeloPrescritor(this.env, this.env.MODELO_PRESCRITOR);
   }
 
   getSystemPrompt() { return SISTEMA; }
@@ -235,15 +310,41 @@ export class PrescriberPaciente extends Think<Env> {
     const e = await this.ler<EntradaPrescricao>("entrada");
     return {
       activeTools: Object.keys(ctx.tools).filter((n) => nossas.includes(n)),
-      ...(e?.modelo ? { model: createWorkersAI({ binding: this.env.AI })(e.modelo as any) } : {}),
+      ...(e?.modelo ? { model: modeloPrescritor(this.env, e.modelo) } : {}),
     };
   }
 
   getTools() {
     // Cada ferramenta vira um span "prescriber.<ferramenta>" no tracing.
     return Object.fromEntries(Object.entries(this.ferramentas()).map(([nome, t]) => [nome, {
-      ...t, execute: (a: any, o: any) => rastrear(`prescriber.${nome}`, { ferramenta: nome }, () => (t as any).execute(a, o)),
-    }])) as ReturnType<PrescriberPaciente["ferramentas"]>;
+      ...t, execute: async (a: any, o: any) => {
+        // Anota o começo e o fim de cada ferramenta: é o andamento que a página do médico mostra.
+        this.anotar(nome, "inicio", a);
+        try {
+          const r = await rastrear(`prescriber.${nome}`, { ferramenta: nome }, () => (t as any).execute(a, o));
+          this.anotar(nome, "fim", a, r);
+          return r;
+        } catch (err) { this.anotar(nome, "erro", a); throw err; }
+      },
+    }])) as unknown as ReturnType<PrescriberPaciente["ferramentas"]>;
+  }
+
+  /** Andamento de cada pedido, para a página do médico (/home): só em memória, os últimos pedidos. */
+  private andamentos = new Map<string, EventoAndamento[]>();
+  private anotar(f: string, fase: Fase, a: unknown, r?: unknown) {
+    const chave = this.atual;
+    if (!chave) return;
+    let lista = this.andamentos.get(chave);
+    if (!lista) {
+      lista = [];
+      this.andamentos.set(chave, lista);
+      while (this.andamentos.size > 4) this.andamentos.delete(this.andamentos.keys().next().value as string);
+    }
+    if (lista.length < 400) lista.push(resumir(f, fase, a, r));
+  }
+  /** O PrescriberAgent lê enquanto o pedido corre: as anotações a partir da posição desde. */
+  async andamento(chave: string, desde = 0): Promise<EventoAndamento[]> {
+    return (this.andamentos.get(chave) ?? []).slice(desde);
   }
 
   private ferramentas() {
@@ -305,7 +406,8 @@ export class PrescriberPaciente extends Think<Env> {
           if (!r.faltam.length) return { ja_no_cadastro: true, aviso: "Os dados já estão no cadastro: chame paciente de novo e confira." };
           if (!r.email) return { erro: "O paciente não tem e-mail no cadastro. Termine dizendo ao médico o que falta." };
           const envio = await pedirDadosPorEmail(env, e.medico_id, { nome: r.nome, email: r.email, whatsapp: r.whatsapp, faltam: r.faltam, motivo: documento, link: r.link });
-          await ag.gravar("aguardando_paciente", { slug, nome: r.nome, campos: r.faltam, desde: new Date().toISOString(), whatsapp_link: envio.whatsapp_link });
+          // O assunto "Falta um dado seu" nasce no wsk (pedirDadosAoPaciente, Parte E): aqui só guardamos o id.
+          await ag.gravar("aguardando_paciente", { slug, nome: r.nome, campos: r.faltam, desde: new Date().toISOString(), whatsapp_link: envio.whatsapp_link, assunto_id: r.assuntoId ?? null });
           return { pedido_enviado: true, faltam: r.faltam.map((c) => NOME_CAMPO[c]), email: envio.email_enviado ? "enviado" : "não enviado", aviso: "Termine dizendo ao médico que o paciente foi avisado e o que falta." };
         },
       }),
@@ -334,6 +436,11 @@ export class PrescriberPaciente extends Think<Env> {
         inputSchema: z.object({ termo: z.string() }),
         execute: async ({ termo }) => caber((await buscar(env, termo)).slice(0, 15)),
       }),
+      posologia: tool({
+        description: "Posologia registrada no clinical-terminology (protocolos e bulas), por princípio ativo ou marca: indicação, CID, população, via, dose inicial, de manutenção e máxima, intervalo e duração. Use quando o médico não disse a dose, a frequência, a duração ou o CID.",
+        inputSchema: z.object({ termo: z.string().describe("Princípio ativo ou marca, ex.: 'ácido acetilsalicílico', 'Aspirina C'.") }),
+        execute: async ({ termo }) => caber(await posologiaRegistrada(env, termo)),
+      }),
       cid: tool({
         description: "Busca CID-10 por código ou descrição.",
         inputSchema: z.object({ termo: z.string() }),
@@ -353,9 +460,18 @@ export class PrescriberPaciente extends Think<Env> {
         description: "Pesquisa na internet (Anvisa, bulário, Portaria 344, DATASUS, fabricantes) e devolve a resposta com as fontes.",
         inputSchema: z.object({ pergunta: z.string() }),
         execute: async ({ pergunta }) => {
-          if (!env.TNT) return { erro: "pesquisa indisponível" };
-          const r = await env.TNT.usarAgente("apotheca", "apotheca-pesquisa", pergunta);
-          return r.status === "ok" ? { resposta: r.texto } : { erro: `${r.status}: ${r.erro}` };
+          return pesquisarWeb(env, pergunta);
+        },
+      }),
+      oferecer_opcoes: tool({
+        description: "Mostra ao médico uma dúvida que só ele decide, com 2 a 4 respostas prontas em botões. Use só quando a pesquisa não resolve (por exemplo, qual de dois medicamentos). Depois de chamar, termine em uma frase.",
+        inputSchema: z.object({
+          pergunta: z.string().describe("A pergunta, curta, como o médico leria."),
+          respostas: z.array(z.string()).min(2).max(4).describe("Respostas prontas, cada uma completa o bastante para emitir sem perguntar de novo."),
+        }),
+        execute: async ({ pergunta, respostas }) => {
+          await ag.gravar("opcoes", { pergunta, respostas });
+          return { mostrado: true, aviso: "O médico vai escolher uma resposta. Termine aqui, em uma frase." };
         },
       }),
       conferir: tool({
@@ -390,6 +506,7 @@ export class PrescriberPaciente extends Think<Env> {
 
   /** Emissão: regras primeiro, depois o ok do DoctorAgent, depois o diretório do médico (certificado, SNCR, fluxo de emissão). */
   private async emitir(m: z.infer<typeof montagem>) {
+    if (await this.ler("parado")) return { erro: "O médico parou este pedido. Não emita nada. Termine aqui, em uma frase." };
     const e = await this.entrada();
     const ja = await this.ler<{ pedido_id: string }>("emitido");
     if (ja) return { emitido: true, pedido_id: ja.pedido_id, aviso: "Já emitido neste pedido." };
@@ -453,6 +570,13 @@ export class PrescriberPaciente extends Think<Env> {
     return { pronto: true, paciente: esp.nome, resposta };
   }
 
+  /** O médico parou o pedido (botão da página): marca o pedido e interrompe o turno em andamento. O que já foi emitido fica. */
+  async parar(chave: string) {
+    await this.ctx.storage.put(`pedido:${chave}:parado`, true);
+    try { this.cancelAllChats(); } catch { /* sem turno rodando */ }
+    return { parado: true };
+  }
+
   async limparConversa() {
     const n = (await this.getMessages()).length;
     await this.clearMessages();
@@ -489,16 +613,24 @@ export class PrescriberPaciente extends Think<Env> {
     if (!retomada) await this.gravar("entrada", e);
     let mensagem = "";
     const jaEsperando = !retomada && !!(await this.ler("aguardando_paciente"));
-    if (!jaEsperando && !(await this.ler("emitido"))) {
+    if (!jaEsperando && !(await this.ler("emitido")) && !(await this.ler("parado"))) {
       const ref = e.paciente ? Object.entries(limpo(e.paciente)).map(([k, v]) => `${k}: ${v}`).join(", ") : "";
       const r = await this.runTurn({ input: retomada ?? `<pedido>\n${e.texto}\n</pedido>${ref ? `\nPaciente indicado por quem pediu: ${ref}` : ""}`, mode: "wait" });
       // A resposta é o texto depois da última ferramenta (o que vem antes é o modelo narrando o caminho).
       const partes = (r.message?.parts ?? []) as any[];
       const ultimaFerramenta = partes.reduce((i, p, j) => (String(p.type).startsWith("tool") || p.type === "dynamic-tool" ? j : i), -1);
       mensagem = partes.slice(ultimaFerramenta + 1).map((p) => (p.type === "text" ? p.text ?? "" : "")).join("\n").trim();
-      if (r.status !== "completed" && !mensagem) mensagem = `O PrescriberAgent não terminou (${r.status}).`;
+      if (r.status !== "completed" && !mensagem) {
+        const err = (r as { error?: unknown }).error;
+        const motivo = err ? String((err as { message?: string })?.message ?? err).slice(0, 600) : "";
+        if (err) console.error("prescriber_turno", r.status, motivo);
+        mensagem = `O PrescriberAgent não terminou (${r.status}${motivo ? `: ${motivo}` : ""}).`;
+      }
     }
     const emitido = await this.ler<{ pedido_id: string }>("emitido");
+    if (!emitido && (await this.ler("parado"))) {
+      return { estado: "pendente", pedido_id: null, documentos: [], pendencias: [], mensagem: "Você parou o pedido. Nada foi emitido.", parado: true };
+    }
     if (!emitido) {
       const esperando = await this.ler<{ nome: string; campos: CampoCadastro[]; whatsapp_link: string | null }>("aguardando_paciente");
       if (esperando) {
@@ -509,7 +641,8 @@ export class PrescriberPaciente extends Think<Env> {
         };
       }
       const simulacao = await this.ler("simulado");
-      const resp: RespostaPrescricao = { estado: "pendente", pedido_id: null, documentos: [], pendencias: [], mensagem: mensagem || "Não foi possível montar o pedido.", ...(simulacao ? { simulacao } : {}) };
+      const opcoes = await this.ler<{ pergunta: string; respostas: string[] }>("opcoes");
+      const resp: RespostaPrescricao = { estado: "pendente", pedido_id: null, documentos: [], pendencias: [], mensagem: mensagem || opcoes?.pergunta || "Não foi possível montar o pedido.", ...(simulacao ? { simulacao } : {}), ...(opcoes ? { opcoes } : {}) };
       return resp;
     }
     const resp = await this.situacao(emitido.pedido_id, mensagem, true);
@@ -524,16 +657,8 @@ export class PrescriberPaciente extends Think<Env> {
       const r = await this.env.DB.prepare("SELECT id, tipo, estado, codigo, registro_json, recusas_json FROM documentos WHERE pedido_id = ? ORDER BY criado_em").bind(pedido_id)
         .all<{ id: string; tipo: TipoDocumento; estado: string; codigo: string; registro_json: string; recusas_json: string | null }>();
       const docs: DocumentoEmitido[] = r.results.map((d) => {
-        const reg = JSON.parse(d.registro_json) as Registro & { exames?: string[]; afastamento?: { dias: number; inicio: string }; destino?: string };
-        const linhas = [
-          ...(reg.itens ?? []).map((i) => [i.descricao, [i.dose, i.frequencia, i.duracao_dias ? `por ${i.duracao_dias} dias` : ""].filter(Boolean).join(", "), i.quantidade].filter(Boolean).join(" · ")),
-          ...(reg.exames ?? []),
-          ...(reg.afastamento ? [`${reg.afastamento.dias} dia(s) de afastamento a partir de ${reg.afastamento.inicio.split("-").reverse().join("/")}`] : []),
-          ...(reg.destino ? [`Para: ${reg.destino}`] : []),
-          ...(reg.motivo ? [`CID-10 ${reg.motivo.codigo}${reg.motivo.descricao ? ` · ${reg.motivo.descricao}` : ""}`] : []),
-          ...(reg.texto && !(reg.itens?.length) ? [reg.texto.slice(0, 280)] : []),
-          ...(reg.substitui ? [`Substitui o documento ${reg.substitui}`] : []),
-        ];
+        const reg = JSON.parse(d.registro_json) as Registro;
+        const linhas = linhasDoRegistro(reg);
         return {
           id: d.id, tipo: d.tipo, estado: d.estado, codigo: d.codigo, acesso: reg.acesso ?? null,
           link: `${this.env.BASE_URL}/d/${d.codigo}${reg.acesso ? `/${reg.acesso}` : ""}`,
@@ -578,13 +703,28 @@ export class PrescriberPaciente extends Think<Env> {
  * paciente identificado ganham um subagente só para o pedido.
  */
 export class PrescriberAgent extends Agent<Env> {
-  async prescrever(e: EntradaPrescricao): Promise<RespostaPrescricao> {
+  /** Pedidos correndo agora: chave do pedido → subagente do paciente (para o botão de parar). */
+  private emCurso = new Map<string, string>();
+
+  /** O médico parou um pedido pela página: avisa o subagente que está fazendo o pedido. */
+  async parar(chave: string) {
+    const nome = this.emCurso.get(chave);
+    if (!nome) return { parado: false };
+    const filho = await this.subAgent(PrescriberPaciente, nome);
+    return filho.parar(chave);
+  }
+
+  /** aoAndar (só dentro do Worker, pela página do médico): recebe o andamento enquanto o pedido corre. */
+  async prescrever(e: EntradaPrescricao, aoAndar?: (evs: EventoAndamento[]) => void): Promise<RespostaPrescricao> {
     return rastrear("apotheca.prescrever", { medico_id: e.medico_id, origem: e.origem, simulacao: !!e.simular }, async () => {
       // Simulação corre num subagente à parte, para não entrar na conversa do paciente como se tivesse sido emitida.
       const nome = e.simular ? `simulacao-${(await this.nomeDoPaciente({ ...e, simular: false })).replace(/^(paciente|pedido)-/, "")}` : await this.nomeDoPaciente(e);
       marcar({ subagente: nome.startsWith("pedido-") ? "pedido" : "paciente" });
       const filho = await this.subAgent(PrescriberPaciente, nome);
-      const r = await filho.prescrever(e);
+      this.emCurso.set(e.chave, nome);
+      let r: RespostaPrescricao;
+      try { r = aoAndar ? await this.acompanhar(filho, e.chave, () => filho.prescrever(e), aoAndar) : await filho.prescrever(e); }
+      finally { this.emCurso.delete(e.chave); }
       const jaAgendado = this.getSchedules().some((x) => x.callback === "retomarPedido" && (x.payload as { chave?: string })?.chave === e.chave);
       if (r.estado === "aguardando_paciente" && !e.simular && !jaAgendado)
         await this.schedule(RETOMADA_S, "retomarPedido", { nome, chave: e.chave, medico_id: e.medico_id, ate: Date.now() + RETOMADA_MAX_MS });
@@ -632,6 +772,30 @@ export class PrescriberAgent extends Agent<Env> {
     const filho = await this.subAgent(PrescriberPaciente, nome);
     try { return await filho.limparConversa(); }
     catch (e) { return { erro: String((e as Error)?.message ?? e).slice(0, 300), etapa: "subagente" }; }
+  }
+
+  /** Lê o andamento do subagente a cada 700 ms enquanto o pedido corre, e uma última vez no fim. */
+  private async acompanhar<T>(filho: { andamento(chave: string, desde?: number): Promise<EventoAndamento[]> }, chave: string, fazer: () => Promise<T>, aoAndar: (evs: EventoAndamento[]) => void): Promise<T> {
+    let visto = 0;
+    let fim = false;
+    const ler = async () => {
+      try {
+        const evs = await filho.andamento(chave, visto);
+        if (evs.length) { visto += evs.length; aoAndar(evs); }
+      } catch { /* o andamento é só para mostrar; o pedido segue */ }
+    };
+    const vigia = (async () => { while (!fim) { await new Promise((r) => setTimeout(r, 700)); if (!fim) await ler(); } })();
+    try { return await fazer(); }
+    finally { fim = true; await vigia; await ler(); }
+  }
+
+  /** Página do médico (/home/ws): o Worker só chega aqui depois do login do Access e põe o médico no cabeçalho. */
+  onConnect(conn: Connection, ctx: ConnectionContext) {
+    if (ctx.request.headers.get("x-apotheca-medico") !== this.name) conn.close(4403, "sem acesso");
+  }
+  async onMessage(conn: Connection, msg: WSMessage) {
+    if (typeof msg !== "string") return;
+    await atenderPagina(this, this.name, conn, msg);
   }
 
   async onRequest() { return new Response("não encontrado", { status: 404 }); }

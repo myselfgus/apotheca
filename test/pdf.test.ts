@@ -14,7 +14,7 @@ const completo = (tipo: any) => registro({
 
 describe("render", () => {
   it.each(TIPOS)("gera PDF válido para %s com metadados ITI e registro anexo", async (tipo) => {
-    const pdf = await renderizar(completo(tipo), "https://apotheca.drgustavo.med.br");
+    const pdf = await renderizar(completo(tipo), "https://apotheca.exemplo.med.br");
     const doc = await PDFDocument.load(pdf);
     expect(doc.getPageCount()).toBeGreaterThanOrEqual(1);
     const info = (doc as any).getInfoDict();

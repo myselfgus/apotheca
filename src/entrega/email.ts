@@ -1,3 +1,4 @@
+import { ICONES } from "../acesso/icones";
 /**
  * E-mails do Apotheca no mesmo padrão dos e-mails do consultório (cartão branco sobre fundo claro, fio de acento no
  * topo, cabeçalho, corpo em blocos e rodapé), com as cores e a marca do Apotheca: topázio sobre creme.
@@ -77,7 +78,7 @@ export function layoutApotheca(o: { assunto: string; base: string; saudacao: str
           <tr>
             <td style="padding:22px 32px 18px;border-bottom:1px solid ${Z[200]};">
               <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-                <td style="padding:0 10px 0 0;vertical-align:middle;"><img src="${esc(o.base)}/icone-180.png" width="30" height="30" alt="" style="display:block;border:0;border-radius:7px;" /></td>
+                <td style="padding:0 10px 0 0;vertical-align:middle;"><img src="${ICONES.apple180}" width="30" height="30" alt="" style="display:block;border:0;border-radius:7px;" /></td>
                 <td style="vertical-align:middle;"><p style="margin:0;font-family:${F.marca};font-size:22px;font-weight:200;letter-spacing:-0.065em;color:${Z.ink};line-height:1;">Apotheca</p></td>
               </tr></table>
             </td>

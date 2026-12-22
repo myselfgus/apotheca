@@ -1,5 +1,3 @@
-# Contribuições
+# Colaboração
 
-Este repositório não aceita contribuições. Pull requests e issues são fechados sem análise.
-
-O código é público apenas para leitura. Veja [LICENSE](../LICENSE).
+Para usar, adaptar ou colaborar com este código, fale com o autor: doctor@drgustavomendes.com.

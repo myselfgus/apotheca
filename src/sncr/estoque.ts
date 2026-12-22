@@ -1,7 +1,9 @@
 import { novoId } from "../dados/documentos";
 
 /** Limiares de reposição: RCE/RET em blocos de 1.000; NR em lotes diários. */
-export const LIMIAR: Record<string, number> = { RCE: 100, RET: 100, NRA: 10, NRB: 10, NRB2: 10, NRR: 10, NRT: 10 };
+export const LIMIAR: Record<string, number> = { RCE: 100, RET: 100, NRA: 3, NRB: 3, NRB2: 3, NRR: 3, NRT: 3 };
+/** Notificações: 10 números por pedido (mínimo do SNCR). O limite diário de 50 por tipo é dividido com as outras plataformas do médico. */
+export const LOTE_NOTIFICACAO = 10;
 
 export async function receberLote(db: D1Database, medico_id: string, tipo: string, numeros: string[]) {
   if (!numeros.length) return 0;

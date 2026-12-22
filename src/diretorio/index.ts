@@ -6,10 +6,9 @@ import { buscarNoConsultorio, gravar, paraRegistro, porCpf, porNome } from "../d
 import { CONTROLADOS, type Recusa, type TipoDocumento } from "../dominio/tipos";
 import { interpretarPedido, type PedidoEstruturado } from "../ia/interpretar";
 import { SessaoExpirada, pedirLote, renovar, trocarSessao, urlLogin } from "../sncr/cliente";
-import { LIMIAR, precisaRepor, receberLote, reservar, saldo } from "../sncr/estoque";
+import { LIMIAR, LOTE_NOTIFICACAO, precisaRepor, receberLote, reservar, saldo } from "../sncr/estoque";
 import { AutorizacaoExpirada, assinarHashes, pkce, trocarCodigo, urlAutorizacao } from "../assinatura/psc";
-import { completarCadeia } from "../validacao/cadeia";
-import { assinarHash as assinarComA1, lerP12, POLITICA_PADES_AD_RB, type ModoAssinatura, type TitularA1 } from "../assinatura/a1";
+import type { ModoAssinatura, TitularA1 } from "../assinatura/a1";
 import { validar } from "../validador";
 import { avisarMedico } from "../entrega";
 import { linkEntrarSncr } from "../acesso/sncr";
@@ -192,7 +191,7 @@ export class Diretorio {
     await this.gravar({ sncr_cifrado: await cifrar(chave, t.access_token), sncr_expira_em: t.expira_em, sncr_renovacao: t.refresh_token ? await cifrar(chave, t.refresh_token) : null });
     await this.env.OAUTH_KV.put(`sncr-token-campos:${this.medicoId}`, JSON.stringify({ em: new Date().toISOString(), campos: t.campos }), { expirationTtl: 90 * 86400 });
     // O acesso do SNCR vence em minutos e não se renova: cada entrada já enche o estoque para muito tempo.
-    // RCE e RET vêm em blocos de 1.000 por pedido; notificações em lotes de até 50 por dia (todas somadas),
+    // RCE e RET vêm em blocos de 1.000 por pedido; notificações em lotes de 10 por tipo,
     // primeiro os tipos que têm documento esperando.
     const tiposEsperando = new Set<string>();
     for (const id of await this.esperando("sncr")) {
@@ -206,7 +205,7 @@ export class Diretorio {
     const notificacoes = ["NRA", "NRB", "NRR", "NRB2", "NRT"].sort((a, b) => Number(tiposEsperando.has(b)) - Number(tiposEsperando.has(a)));
     for (const tipo of notificacoes) {
       if (!tiposEsperando.has(tipo) && (atual[tipo] ?? 0) >= LIMIAR[tipo]) continue;
-      if (await tentar(tipo)) break; // limite diário de 50 somando as notificações
+      await tentar(tipo); // o limite de 50 por dia é por tipo (RDC 1.000/2025): um tipo não impede o outro
     }
     const depois = await saldo(this.env.DB, this.medicoId);
     await this.env.OAUTH_KV.put(`sncr-ultimo:${this.medicoId}`, JSON.stringify({ em: new Date().toISOString(), erros, saldo: depois }), { expirationTtl: 90 * 86400 });
@@ -237,7 +236,7 @@ export class Diretorio {
       const numeros = await pedirLote(this.env.SNCR_BASE, token, {
         // "documento" é o número no conselho (exemplo da Anvisa: conselho CRM, documento 67665, uf SP), não o CPF.
         tipo, conselho: medico.conselho, documento: medico.numero, uf: medico.uf, cnpj: this.env.MANTENEDORA_CNPJ,
-        quantidade: tipo === "RCE" || tipo === "RET" ? undefined : 50,
+        quantidade: tipo === "RCE" || tipo === "RET" ? undefined : LOTE_NOTIFICACAO,
       });
       await receberLote(this.env.DB, this.medicoId, tipo, numeros);
       return numeros.length > 0;
@@ -315,6 +314,7 @@ export class Diretorio {
   /** Instala o A1 enviado pelo médico. A senha só serve para abrir o arquivo aqui e não é guardada. */
   async instalarA1(p12Base64: string, senha: string) {
     const medico = (await obterMedico(this.env.DB, this.medicoId))!;
+    const { lerP12 } = await import("../assinatura/a1");
     const a = lerP12(Uint8Array.from(atob(p12Base64), (c) => c.charCodeAt(0)), senha);
     if (!a.titular.cpf || a.titular.cpf !== medico.cpf.replace(/\D/g, ""))
       throw new Error(`O certificado não está no CPF deste médico${a.titular.tipo === "e-CNPJ" ? " (como responsável pela empresa)" : ""}.`);
@@ -337,6 +337,7 @@ export class Diretorio {
     if (l.a1_cifrado && titular && new Date(titular.valido_ate).getTime() > Date.now()) {
       const a = JSON.parse(await decifrar(await this.segredo(), l.a1_cifrado)) as { pkcs8: string; cadeia: string[] };
       // A cadeia completa (titular e ACs intermediárias) vai dentro da assinatura, para qualquer validador fechar a cadeia.
+      const [{ completarCadeia }, { assinarHash: assinarComA1, POLITICA_PADES_AD_RB }] = await Promise.all([import("../validacao/cadeia"), import("../assinatura/a1")]);
       const cadeia = await completarCadeia(a.cadeia, this.env.OAUTH_KV).catch(() => a.cadeia);
       return { cms: await assinarComA1({ pkcs8: a.pkcs8, cadeia }, hashBase64, new Date(), { politica: modo ? POLITICA_PADES_AD_RB : null }) };
     }

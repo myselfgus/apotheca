@@ -7,13 +7,10 @@ import { CONTROLADOS, type Registro } from "../dominio/tipos";
 import { gravarRecusas, gravarRegistro, mudarEstado, obterDocumento } from "../dados/documentos";
 import { registrarEvento, sha256Hex } from "../dados/eventos";
 import { validar } from "../validador";
-import { renderizar } from "../render";
-import { TIPOS_MODELO_ANVISA, chaveModelo, renderizarModeloAnvisa } from "../render/modelo-anvisa";
-import { embutirAssinatura, prepararPdf } from "../assinatura/pades";
-import { filtroDoModo, modoAssinatura } from "../assinatura/a1";
 import { marcarUsado } from "../sncr/estoque";
 import { linkEntrarSncr } from "../acesso/sncr";
 import { avisarMedico, enviarAoPaciente, enviarRepm, guardarNaPasta } from "../entrega";
+import { avisarReceitaPronta } from "../caixa";
 
 type Params = { documento_id: string; medico_id: string };
 const ESPERA = "7 days" as const;
@@ -68,8 +65,21 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
     const preparado = await passo("montar", async () => {
       const d = (await obterDocumento(this.env.DB, documento_id))!;
       const reg = JSON.parse(d.registro_json) as Registro;
+      const [{ renderizar, renderizarReceitaSimples }, { comporComVias }, { TIPOS_MODELO_ANVISA, chaveModelo, renderizarModeloAnvisa }, { prepararPdf }, { filtroDoModo, modoAssinatura }] = await Promise.all([
+        import("../render"), import("../render/compor"), import("../render/modelo-anvisa"), import("../assinatura/pades"), import("../assinatura/a1"),
+      ]);
       const modelo = TIPOS_MODELO_ANVISA.includes(reg.tipo) ? await this.env.DOCS.get(chaveModelo(reg.tipo)) : null;
-      const pdf = modelo ? await renderizarModeloAnvisa(reg, this.env.BASE_URL, new Uint8Array(await modelo.arrayBuffer())) : await renderizar(reg, this.env.BASE_URL);
+      // Controle especial (RCE e notificações): sempre um PDF só — o receituário simples na primeira página e
+      // UMA Receita de Controle Especial eletrônica oficial depois (RDC 1.000/2025, art. 10: as duas vias são
+      // do papel, então não há duplicação). Compor ANTES da assinatura PAdES, que vale para o arquivo todo.
+      const pdf = modelo
+        ? await comporComVias(
+            await renderizarReceitaSimples(reg, this.env.BASE_URL),
+            await renderizarModeloAnvisa(reg, this.env.BASE_URL, new Uint8Array(await modelo.arrayBuffer())),
+            // Notificação de receita (A, B, B2): uma folha só, sem rótulo de via. As duas vias são só da RCE.
+            ["NRA", "NRB", "NRB2"].includes(reg.tipo) ? [{ rotulo: "" }] : undefined,
+          )
+        : await renderizar(reg, this.env.BASE_URL);
       const modo = await modoAssinatura(this.env.OAUTH_KV);
       const p = await prepararPdf(pdf, { nome: reg.prescritor.nome, motivo: `Emissão de ${reg.tipo}`, local: reg.prescritor.local.endereco, filtro: filtroDoModo(modo) });
       const chave = `pre/${documento_id}.pdf`;
@@ -94,6 +104,7 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
     await passo("registrar", async () => {
       const obj = await this.env.DOCS.get(preparado.chave);
       if (!obj) throw new Error("PDF preparado sumiu");
+      const { embutirAssinatura } = await import("../assinatura/pades");
       const final = embutirAssinatura({ pdf: new Uint8Array(await obj.arrayBuffer()), byteRange: preparado.byteRange as [number, number, number, number], hashBase64: preparado.hashBase64 }, cms);
       const d = (await obterDocumento(this.env.DB, documento_id))!;
       const chave = `docs/${d.medico_id}/${documento_id}.pdf`;
@@ -131,6 +142,17 @@ export class EmissaoWorkflow extends WorkflowEntrypoint<Env, Params> {
       else if (antigo.estado === "assinado") await mudarEstado(this.env.DB, antigo.id, "cancelado", medico_id, { ...dados, motivo: "substituído" });
       return { antigo: antigo.codigo };
     });
+
+    // Parte E: assunto "Receita pronta" na caixa do paciente. Passo próprio, depois da entrega:
+    // se a caixa falhar, o workflow tenta de novo aqui sem desfazer nem atrasar a receita já entregue.
+    try {
+      const aviso = await step.do("caixa", { retries: { limit: 5, delay: "1 minute", backoff: "exponential" }, timeout: "2 minutes" },
+        () => rastrear("emissao.caixa", { documento_id, medico_id, passo: "caixa" }, () => avisarReceitaPronta(this.env, documento_id)));
+      if (aviso.avisado)
+        await registrarEvento(this.env.DB, { documento_id, quem: "apotheca", tipo: "caixa:receita_pronta", dados: { assunto_id: aviso.assunto_id } }).catch(() => {});
+    } catch (e) {
+      await registrarEvento(this.env.DB, { documento_id, quem: "apotheca", tipo: "caixa:falha", dados: { erro: String(e).slice(0, 200) } }).catch(() => {});
+    }
   }
 }
 export { b64, deb64 };
