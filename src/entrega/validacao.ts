@@ -2,7 +2,7 @@ import { LINKS_ICONE } from "../acesso/icones";
 import type { Env } from "../env";
 import { NOME_TIPO, type Registro } from "../dominio/tipos";
 import type { LinhaDocumento } from "../dados/documentos";
-import { conferirPdf, type Conferencia } from "../validacao";
+import type { Conferencia } from "../validacao";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const dataHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
@@ -49,7 +49,7 @@ footer{color:var(--apagada);font-size:12px;text-align:center;margin-top:32px}
 export async function paginaValidacao(env: Env, d: LinhaDocumento, r: Registro, acesso: string, linkValidador: string): Promise<Response> {
   const obj = d.pdf_key ? await env.DOCS.get(d.pdf_key) : null;
   const pdf = obj ? new Uint8Array(await obj.arrayBuffer()) : null;
-  const conf: Conferencia = pdf ? await conferirPdf(pdf, env.OAUTH_KV) : { etapas: [{ nome: "Documento assinado", ok: false, detalhe: "O arquivo assinado não foi encontrado." }], valida: false };
+  const conf: Conferencia = pdf ? await (await import("../validacao")).conferirPdf(pdf, env.OAUTH_KV) : { etapas: [{ nome: "Documento assinado", ok: false, detalhe: "O arquivo assinado não foi encontrado." }], valida: false };
   if (pdf && r.assinatura?.hash_sha256) {
     const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", pdf))].map((b) => b.toString(16).padStart(2, "0")).join("");
     const ok = h === r.assinatura.hash_sha256;

@@ -32,7 +32,7 @@ export function servidor(env: Env, medico_id: string) {
     const r = await op.prescrever({ ...a, origem: "mcp" });
     return { ...json(r), structuredContent: r as unknown as Record<string, unknown> };
   });
-  s.registerTool("cancelar", { description: "Cancela um documento emitido (id ou código).", inputSchema: { id: z.string(), motivo: z.string() } }, async (a) => json(await op.cancelar(a)));
+  s.registerTool("cancelar", { description: "Cancela um documento emitido (id ou código). Se já estava assinado, o paciente recebe um e-mail avisando; o campo email diz se saiu (enviado, sem_email ou falhou): conte isso ao médico.", inputSchema: { id: z.string(), motivo: z.string() } }, async (a) => json(await op.cancelar(a)));
   return s;
 }
 

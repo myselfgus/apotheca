@@ -14,6 +14,7 @@ import { validar } from "../validador";
 import { inutilizar } from "../sncr/estoque";
 import { linkSncr } from "./sncr";
 import type { Registro } from "../dominio/tipos";
+import { avisarCancelamento, type AvisoCancelamento } from "../entrega";
 
 /** Operações expostas a MCP, A2A e RPC. Sempre no escopo de um médico autenticado. */
 export function operacoes(env: Env, medico_id: string) {
@@ -57,7 +58,8 @@ export function operacoes(env: Env, medico_id: string) {
         cadeia_integra: await cadeiaValida(env.DB, d.id),
       };
     },
-    async cancelar(a: { id: string; motivo: string }) {
+    /** Cancela. Se já estava assinado, o paciente é avisado por e-mail (o resultado volta em `email`). */
+    async cancelar(a: { id: string; motivo: string }): Promise<{ id: string; estado: string; email?: AvisoCancelamento }> {
       const d = await doMedico(a.id);
       if (d.estado === "rascunho" || d.estado === "validado" || d.estado === "aguardando_numeracao" || d.estado === "numerado" || d.estado === "aguardando_assinatura") {
         try { await (await env.EMISSAO.get(d.id)).terminate(); } catch {}
@@ -65,7 +67,9 @@ export function operacoes(env: Env, medico_id: string) {
         await env.DB.prepare("UPDATE documentos SET estado = 'cancelado' WHERE id = ?").bind(d.id).run();
         return { id: d.id, estado: "cancelado" };
       }
-      return { id: d.id, estado: await mudarEstado(env.DB, d.id, "cancelado", medico_id, { motivo: a.motivo }) };
+      if (d.estado === "cancelado") return { id: d.id, estado: d.estado };
+      const estado = await mudarEstado(env.DB, d.id, "cancelado", medico_id, { motivo: a.motivo });
+      return { id: d.id, estado, email: await avisarCancelamento(env, d.id) };
     },
     async catalogo(a: { termo: string; tipo?: "medicamento" | "cid" }) {
       return a.tipo === "cid" ? cid(env, a.termo) : buscar(env, a.termo);

@@ -16,7 +16,7 @@ describe("assinatura em nuvem", () => {
     expect(lerAssinaturas({ signatures: [{ id: "b", signature: "MIJ" }] })).toEqual([{ id: "b", raw_signature: "MIJ" }]);
   });
   it("autorização pelo intermediário leva psc e PKCE", () => {
-    const u = new URL(urlAutorizacao("https://cloud.certillion.com/css/restful/application", { client_id: "c", redirect_uri: "https://apotheca.drgustavo.med.br/autorizar", state: "s", challenge: "x", escopo: "signature_session", cpf: "529.982.247-25", lifetime: 43200, psc: "REMOTEID" }));
+    const u = new URL(urlAutorizacao("https://cloud.certillion.com/css/restful/application", { client_id: "c", redirect_uri: "https://apotheca.exemplo.med.br/autorizar", state: "s", challenge: "x", escopo: "signature_session", cpf: "529.982.247-25", lifetime: 43200, psc: "REMOTEID" }));
     expect(u.pathname).toBe("/css/restful/application/oauth/authorize");
     expect(u.searchParams.get("psc")).toBe("REMOTEID");
     expect(u.searchParams.get("code_challenge_method")).toBe("S256");

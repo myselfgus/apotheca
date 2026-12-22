@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apotheca</title>
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@300&family=Familjen+Grotesk:wght@500&family=Lexend:wght@200;300;500&family=Nunito+Sans:ital,wght@0,400;0,600;0,700;0,800;1,400&family=Schibsted+Grotesk:wght@500&display=swap">
+<link rel="stylesheet" href="./componentes.css">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121110);--tinta:light-dark(#0a0a0a,#f2efe9);--apagada:light-dark(#52525b,#b3ada3);--rotulo:light-dark(#71717a,#a8a29e);
+--linha:light-dark(#e4e4e7,#34312c);--suave:light-dark(#f7f2ea,#1f1b15);--creme-linha:light-dark(#e9dcc6,#4a3d28);
+--acento:light-dark(#875806,#d8a548);--sobre-acento:light-dark(#ffffff,#1a1208);--toque:light-dark(#6b4505,#e8b960);--rx:#ab7306;
+--ok:light-dark(#1f7a4d,#5fc493);--falta:light-dark(#b23a3a,#ef8a8a);
+--caixa:light-dark(#ffffff,#1a1816);--sombra-1:0 0 0 .5px rgba(24,24,27,.06),0 1px 3px rgba(24,24,27,.05);
+--brilho-fio:0 0 3px #ab730699;--vidro:light-dark(rgba(255,255,255,.35),rgba(255,255,255,.05));--vidro-forte:light-dark(rgba(255,255,255,.62),rgba(255,255,255,.09));--sombra-vidro:inset 0 0 0 1px light-dark(rgba(255,255,255,.78),rgba(255,255,255,.08)),inset 0 1px 0 light-dark(rgba(255,255,255,.98),rgba(255,255,255,.12)),0 0 0 .5px light-dark(rgba(17,17,27,.12),rgba(255,255,255,.14)),0 1px 2px rgba(17,17,27,.07),0 4px 12px -4px rgba(17,17,27,.18);--luz-caixa:6%;--luz-pensar:16%;
+--curva-assentar:cubic-bezier(.2,.8,.2,1);--curva-conteudo:cubic-bezier(.25,.46,.45,.94)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--tinta)}
+body{font:400 16px/1.55 "Nunito Sans",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip;min-height:100dvh}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acento);outline-offset:2px}
+
+/* Fio de luz no topo da página (Filete: refletor; cresce do centro ao abrir) */
+.fio{position:fixed;top:0;left:5%;right:5%;height:1px;z-index:30;pointer-events:none;border-radius:2px;
+background:linear-gradient(90deg,transparent,var(--acento) 22%,var(--acento) 50%,var(--acento) 78%,transparent);box-shadow:var(--brilho-fio);
+animation:acende .7s var(--curva-assentar) both}
+@keyframes acende{from{opacity:0;transform:scaleX(0)}to{opacity:1;transform:scaleX(1)}}
+
+main{width:100%;max-width:1120px;margin:0 auto;padding:0 20px;display:flex;flex-direction:column;min-height:100dvh}
+.marca{display:inline-flex;align-items:center;gap:8px;border:0;background:none;padding:6px 4px;cursor:pointer;color:var(--tinta);align-self:center}
+.marca svg{width:16px;height:24px;color:var(--rx)}
+.marca span{font:200 21px/1 "Lexend",sans-serif;letter-spacing:-.065em}
+
+/* Começo: o nome Apotheca e a caixa do pedido no alto, fixos ao rolar os recentes */
+body.vazio #topo{display:flex;flex-direction:column;justify-content:flex-end;--topo-pad:12vh;padding-top:var(--topo-pad);padding-bottom:10px}
+body.vazio #base{position:sticky;top:52px;z-index:15;background:var(--bg);padding-bottom:12px}
+body.vazio #tela{display:none}
+body.vazio #entrada{margin:0 auto}
+body:not(.vazio) #topo{--topo-pad:22px;padding:var(--topo-pad) 0 10px;display:flex;justify-content:center}
+/* O nome Apotheca fica sempre à vista: o topo gruda no alto ao rolar */
+#topo{position:sticky;top:calc(6px - var(--topo-pad));z-index:16;background:var(--bg)}
+
+/* Depois do pedido: o campo fica embaixo */
+#tela{flex:1 0 auto;padding:12px 0 24px}
+body:not(.vazio) #base{position:sticky;bottom:0;z-index:20;padding:12px 0 calc(14px + env(safe-area-inset-bottom));
+background:linear-gradient(to top,var(--bg) 70%,transparent)}
+
+/* Caixa de entrada: padrão Filete (dr-doctor src/filete.css), na cor da Apotheca */
+#entrada{width:100%;max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.caixa{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:flex-end;gap:4px;padding:8px;
+background:var(--caixa);border:1px solid var(--linha);border-radius:20px;box-shadow:var(--sombra-1);transition:border-color .15s}
+.caixa>*{position:relative;z-index:1}
+.caixa::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;opacity:0;border-radius:inherit;
+transform:scaleY(.3);transform-origin:50% 100%;
+background-image:radial-gradient(40% 150% at 25% 100%,color-mix(in srgb,var(--acento) var(--luz-caixa),transparent),transparent 90%),
+radial-gradient(40% 150% at 75% 100%,color-mix(in srgb,var(--acento) var(--luz-caixa),transparent),transparent 90%),
+linear-gradient(0deg,color-mix(in srgb,var(--acento) var(--luz-caixa),transparent),color-mix(in srgb,var(--acento) calc(var(--luz-caixa) / 3),transparent));
+background-size:170% 100%,170% 100%,100% 100%;background-position:0% 100%,100% 100%,0 0;background-repeat:no-repeat;
+transition:opacity .7s var(--curva-conteudo),transform .7s var(--curva-assentar)}
+.caixa::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;opacity:0;border-radius:inherit;
+border-bottom:1px solid var(--acento);filter:drop-shadow(0 -1px 3px color-mix(in srgb,var(--acento) 70%,transparent));
+-webkit-mask-image:linear-gradient(90deg,transparent 4%,#000 22%,#000 78%,transparent 96%);mask-image:linear-gradient(90deg,transparent 4%,#000 22%,#000 78%,transparent 96%);
+transition:opacity .7s var(--curva-conteudo)}
+.caixa:focus-within::before,.pensando .caixa::before{opacity:1;transform:scaleY(1);animation:luz 7s ease-in-out infinite alternate}
+.caixa:focus-within::after{opacity:1}
+.pensando .caixa::before{transform:none;
+background-image:radial-gradient(30% 70% at 50% 50%,color-mix(in srgb,var(--acento) var(--luz-pensar),transparent),transparent 100%),
+radial-gradient(26% 60% at 50% 50%,color-mix(in srgb,var(--acento) var(--luz-pensar),transparent),transparent 100%),
+radial-gradient(36% 80% at 50% 50%,color-mix(in srgb,var(--acento) calc(var(--luz-pensar) * .8),transparent),transparent 100%),
+linear-gradient(0deg,color-mix(in srgb,var(--acento) var(--luz-caixa),transparent),color-mix(in srgb,var(--acento) calc(var(--luz-caixa) / 2),transparent));
+background-size:170% 260%,210% 230%,250% 280%,100% 100%;animation:fumaca 6s ease-in-out infinite alternate}
+@keyframes luz{from{background-position:0% 100%,100% 100%,0 0}to{background-position:100% 100%,0% 100%,0 0}}
+@keyframes fumaca{0%{background-position:10% 100%,90% 100%,50% 100%,0 0}30%{background-position:55% 45%,30% 85%,85% 60%,0 0}60%{background-position:95% 80%,65% 25%,15% 75%,0 0}100%{background-position:35% 30%,5% 70%,70% 20%,0 0}}
+#pedido{flex:1;border:0;outline:0;resize:none;background:transparent;color:var(--tinta);font:400 17px/1.5 "Nunito Sans",sans-serif;padding:10px 6px;max-height:40vh;min-height:44px}
+#pedido::placeholder{color:var(--rotulo)}
+#enviar{background:var(--acento);color:var(--sobre-acento)}
+#enviar:hover{background:var(--toque);color:var(--sobre-acento)}
+#enviar[hidden],#parar[hidden]{display:none}
+#parar{background:var(--acento);color:var(--sobre-acento)}
+#parar:hover{background:var(--toque);color:var(--sobre-acento)}
+#falar.gravando{color:#fff;background:var(--falta);animation:pulsa 1.2s ease-out infinite}
+#falar.conversa{color:#fff;background:var(--acento);animation:respira 1.6s ease-out infinite}
+@keyframes pulsa{from{box-shadow:0 0 0 0 color-mix(in srgb,var(--falta) 45%,transparent)}to{box-shadow:0 0 0 10px transparent}}
+#anexos{display:flex;flex-wrap:wrap;gap:6px}
+#anexos:empty{display:none}
+.anexo{display:inline-flex;align-items:center;gap:6px;padding:4px 4px 4px 12px;border-radius:999px;background:var(--suave);border:1px solid var(--creme-linha);font-size:13.5px;max-width:100%}
+.anexo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anexo button{width:28px;height:28px;border:0;border-radius:999px;background:transparent;cursor:pointer;color:var(--apagada);display:grid;place-items:center}
+#aviso-mic{margin:0;font-size:13.5px;color:var(--apagada);text-align:center}
+#aviso-mic:empty{display:none}
+
+#exemplos{max-width:720px;width:100%;margin:0 auto;display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+/* Vidro (Filete: --ft-vidro, --ft-filtro-vidro, --ft-sombra-vidro) */
+.ex{border-radius:999px;padding:0 18px;font-size:14px;min-height:40px;line-height:1.2}
+.casa{position:fixed;top:14px;left:14px;z-index:25;height:44px;padding:0 14px 0 12px;border-radius:999px;display:inline-flex;align-items:center;gap:8px;font:500 14px/1 "Schibsted Grotesk","Nunito Sans",sans-serif}
+.casa svg{width:18px;height:18px}
+body.vazio .casa{display:none}
+
+/* Recentes */
+#recentes{width:100%;max-width:1120px;margin:0 auto;padding:40px 0 32px}
+body:not(.vazio) #recentes{display:none}
+#recentes h2{font:500 11px/1.2 "Lexend",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--rotulo);margin:0}
+.recentes-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 14px}
+.vistas{display:flex;gap:8px}
+/* Recentes ou canceladas: abas de texto, para não confundir com os botões da vista */
+.abas{display:flex;gap:18px}
+.abas button{border:0;background:none;padding:0;min-height:40px;cursor:pointer;font:500 11px/1.2 "Lexend",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--rotulo);border-bottom:2px solid transparent}
+.abas button[aria-pressed=true]{color:var(--tinta);border-color:var(--acento)}
+#so-paciente{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 14px}
+#so-paciente[hidden]{display:none}
+#so-paciente h2{font:300 26px/1.2 "Commissioner","Lexend",sans-serif;letter-spacing:-.03em;text-transform:none;color:var(--tinta);overflow-wrap:anywhere;outline:0}
+/* Busca com @: a lista de pacientes por cima da página */
+.caixa-fora{position:relative}
+#achados{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;margin:0;padding:6px;list-style:none;max-height:min(330px,44dvh);overflow-y:auto;background:var(--caixa);border:1px solid var(--linha);border-radius:16px;box-shadow:0 24px 60px -18px rgba(17,17,27,.35)}
+body:not(.vazio) #achados{top:auto;bottom:calc(100% + 6px)}
+#achados[hidden]{display:none}
+#achados li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:11px 12px;border-radius:11px;min-height:44px}
+#achados li[role=option]{cursor:pointer}
+#achados li[aria-selected=true]{background:var(--suave)}
+#achados small{color:var(--apagada);font-size:13px;white-space:nowrap}
+#achados .nada{color:var(--apagada);font-size:14.5px}
+#recentes-aviso{margin:0 0 12px}
+#dica{margin-top:16px;text-align:center}
+#recentes-aviso:empty,#recentes-vazio:empty{display:none}
+@media (max-width:767px){
+ .fio{left:3%;right:3%;box-shadow:0 0 2px #ab730680}
+ .casa span{display:none}
+ .casa{padding:0;width:44px;justify-content:center;top:10px;left:10px}
+ .caixa,.caixa:focus-within{background:color-mix(in srgb,var(--caixa) 35%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border-color:rgba(255,255,255,.78);box-shadow:0 0 0 .5px rgba(17,17,27,.10)}
+ main{padding:0 14px}
+ body.vazio #topo{--topo-pad:16vh}
+}
+@media (prefers-reduced-motion:reduce){
+ .fio,.caixa::before,.pensando .caixa::before,#falar.gravando,#falar.conversa{animation:none!important}
+ .caixa::before{transition:opacity .15s;transform:none}
+}
+@media (prefers-reduced-transparency:reduce){.caixa{background:var(--caixa)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
+</style>
+</head>
+<body class="vazio">
+<div class="fio" aria-hidden="true"></div>
+<button class="casa vidro" id="casa" type="button" aria-label="Início">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5"/><path d="M6 9v10h12V9"/><path d="M10 19v-5h4v5"/></svg>
+  <span>Início</span>
+</button>
+<main>
+  <div id="topo">
+    <button class="marca" id="inicio" type="button" aria-label="Apotheca, voltar ao começo">
+      <svg viewBox="6.3 2.4 12.333 18.3" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6.3 20.7L6.3 2.4L11.87 2.4A4.376 4.376 0 0 1 11.87 11.152L6.3 11.152"/><path d="M11.074 11.152L18.633 20.7"/><path d="M18.633 12.743L12.665 20.7"/></svg>
+      <span>Apotheca</span>
+    </button>
+  </div>
+
+  <section id="tela" aria-live="polite"></section>
+
+  <div id="base">
+    <form id="entrada" autocomplete="off">
+      <div id="anexos"></div>
+      <div class="caixa-fora"><div class="caixa">
+        <button class="ic" id="anexar" type="button" aria-label="Anexar uma receita antiga ou um pedido de exame">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg>
+        </button>
+        <input id="arquivo" type="file" accept="application/pdf,image/*" multiple hidden>
+        <textarea id="pedido" rows="1" placeholder="Escreva ou fale o pedido" aria-label="Pedido" aria-autocomplete="list" aria-controls="achados"></textarea>
+        <button class="ic" id="falar" type="button" aria-label="Conversar por voz">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+        </button>
+        <button class="ic" id="enviar" type="submit" aria-label="Fazer o pedido" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>
+        </button>
+        <button class="ic" id="parar" type="button" aria-label="Parar o pedido" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>
+        </button>
+      </div>
+      <ul id="achados" role="listbox" aria-label="Pacientes" hidden></ul></div>
+      <p id="aviso-mic" role="status"></p>
+    </form>
+  </div>
+
+
+  <section id="recentes" aria-label="Documentos" hidden>
+    <div id="so-paciente" hidden><h2 id="paciente-nome" tabindex="-1"></h2><button class="ctl vidro" id="todos" type="button">Voltar aos recentes</button></div>
+    <div class="recentes-topo">
+      <div class="abas" role="group" aria-label="Quais documentos ver">
+        <button type="button" data-aba="recentes" aria-pressed="true">Recentes</button>
+        <button type="button" data-aba="canceladas" aria-pressed="false">Canceladas</button>
+      </div>
+      <div class="vistas" role="group" aria-label="Como ver os documentos">
+        <button class="ctl vidro" type="button" data-vista="lista" aria-pressed="false">Lista</button>
+        <button class="ctl vidro" type="button" data-vista="tabela" aria-pressed="false">Tabela</button>
+        <button class="ctl vidro" type="button" data-vista="quadro" aria-pressed="true">Quadro</button>
+      </div>
+    </div>
+    <p id="recentes-aviso" class="pequeno" role="status"></p>
+    <p id="recentes-vazio" class="pequeno" role="status"></p>
+    <div id="grade"></div>
+    <p id="dica" class="pequeno">Para ver só um paciente, digite @ e o nome dele no campo do pedido.</p>
+  </section>
+</main>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

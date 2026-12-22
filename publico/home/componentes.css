@@ -1,0 +1,171 @@
+/* Estilo dos componentes da Apotheca, o mesmo na página do médico e na do paciente. As cores (--acento e as outras) vêm de cada página. */
+.vidro{background:var(--vidro);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border:0;box-shadow:var(--sombra-vidro);color:var(--apagada);cursor:pointer;transition:color .15s,box-shadow .15s,background-color .15s}
+.vidro:hover{color:var(--tinta);background:var(--vidro-forte)}
+.ic{width:44px;height:44px;flex:none;border:0;border-radius:14px;background:transparent;display:grid;place-items:center;cursor:pointer;color:var(--apagada)}
+.ic:hover{background:var(--suave);color:var(--acento)}
+.ic svg{width:21px;height:21px}
+
+/* Miniaturas: recentes do médico e quadro do paciente */
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,128px),1fr));gap:12px}
+.grade>*{min-width:0}
+.recente{width:100%;min-width:0;border:0;background:none;padding:0;text-align:start;cursor:pointer;display:flex;flex-direction:column;gap:6px}
+/* Recentes: só o alto da folha, pequeno; o nome do documento é o que importa */
+.recente .pdf-folha,.recente .pdf-folha.pronto{aspect-ratio:4/3}
+.recente span{display:block}
+.recente .pdf-folha{border-radius:10px;box-shadow:0 0 0 1px var(--linha),0 6px 18px -10px rgba(10,10,10,.25);transition:transform .2s var(--curva-assentar),box-shadow .2s}
+.recente:hover .pdf-folha{transform:translateY(-2px);box-shadow:0 0 0 1px var(--creme-linha),0 14px 30px -14px rgba(10,10,10,.35)}
+.recente b{font-weight:700;font-size:13.5px;line-height:1.3;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recente small{color:var(--apagada);font-size:12px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rot{font:500 11px/1.2 "Lexend",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--rotulo);margin:0}
+
+/* Folha: o PDF de verdade, desenhado página a página */
+.pdf-folha{position:relative;width:100%;aspect-ratio:210/297;overflow:hidden;background:#fff;border-radius:6px;display:flex;flex-direction:column}
+.pdf-folha:not(.pronto){background:linear-gradient(100deg,#fff 30%,var(--brilho-folha,#f7f2ea) 50%,#fff 70%) 0 0/250% 100%;animation:carrega 1.6s linear infinite}
+@keyframes carrega{from{background-position:100% 0}to{background-position:-150% 0}}
+.pdf-folha.pronto{aspect-ratio:auto}
+.pdf-folha canvas{display:block;width:100%;height:auto;background:#fff}
+.pdf-folha.erro{display:grid;place-items:center;color:#52525b;font-size:13px;padding:12px;text-align:center;animation:none}
+.visor-paginas{width:min(100%,900px);display:flex;flex-direction:column;gap:14px}
+.visor-paginas .pdf-folha{box-shadow:0 24px 60px -18px rgba(17,17,27,.35);gap:14px;background:transparent;border-radius:4px}
+.visor-paginas .pdf-folha.pronto canvas{box-shadow:0 0 0 1px var(--linha),0 24px 60px -18px rgba(17,17,27,.35);border-radius:4px}
+.visor-paginas .pdf-folha.pronto{box-shadow:none}
+.visor-acoes{width:min(100%,900px);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px}
+.visor-acoes .tit{font-weight:700}
+/* Baixar, compartilhar e imprimir */
+.pdf-acoes{display:flex;flex-wrap:wrap;gap:8px}
+.acao{height:40px;padding:0 14px 0 11px;border-radius:12px;display:inline-flex;align-items:center;gap:7px;color:var(--tinta);font:500 14px/1 "Schibsted Grotesk","Nunito Sans",sans-serif}
+.acao svg{width:18px;height:18px;color:var(--acento)}
+.acoes-aviso{flex-basis:100%;margin:0;font-size:13px;color:var(--apagada)}
+.acoes-aviso:empty{display:none}
+
+/* Superfície A2UI: componentes do catálogo da Apotheca */
+.tela{display:flex;flex-direction:column;gap:22px;max-width:1120px;margin:0 auto}
+.eco{margin:0;color:var(--apagada);font-size:15px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:center;text-align:center}
+.estado{font:300 26px/1.15 "Commissioner","Lexend",sans-serif;letter-spacing:-.04em;margin:0}
+.e-ok{color:var(--ok)}.e-falta{color:var(--falta)}.e-anda{color:var(--acento)}
+.andamento{max-width:640px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.passos{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.passo{display:grid;grid-template-columns:22px minmax(0,1fr);gap:14px;position:relative;padding-bottom:14px}
+.passo:not(:last-child)::before{content:"";position:absolute;left:10.5px;top:24px;bottom:2px;width:1px;background:var(--linha)}
+.passo.feito:not(:last-child)::before{background:color-mix(in srgb,var(--acento) 45%,var(--linha))}
+.ponto{width:22px;height:22px;border-radius:999px;display:grid;place-items:center;margin-top:1px}
+.feito .ponto{background:var(--acento);color:var(--sobre-acento)}
+.feito .ponto svg{width:12px;height:12px}
+.agora .ponto{border:2px solid var(--acento);animation:respira 1.4s ease-out infinite}
+.agora .ponto::after{content:"";width:8px;height:8px;border-radius:999px;background:var(--acento)}
+.espera .ponto{border:2px solid var(--falta)}
+.espera .ponto::after{content:"";width:8px;height:8px;border-radius:999px;background:var(--falta)}
+@keyframes respira{from{box-shadow:0 0 0 0 color-mix(in srgb,var(--acento) 40%,transparent)}to{box-shadow:0 0 0 9px transparent}}
+.passo .t{display:block;font-size:16px}
+.agora .t{font-weight:700;background:linear-gradient(90deg,var(--tinta) 0%,var(--tinta) 40%,var(--acento) 50%,var(--tinta) 60%,var(--tinta) 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:brilha 1.8s linear infinite}
+@keyframes brilha{from{background-position:100% 0}to{background-position:-150% 0}}
+.passo .d{display:block;font-size:14px;color:var(--apagada);animation:surge .4s var(--curva-assentar) both}
+@keyframes surge{from{opacity:0;transform:translateY(-3px)}}
+.caminho{max-width:640px;width:100%;margin:0 auto;border-top:1px solid var(--linha);padding-top:12px}
+.caminho summary{cursor:pointer;color:var(--apagada);font-size:14px;min-height:40px;display:flex;align-items:center}
+.caminho .passos{margin-top:10px}
+
+.doc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,300px);gap:32px;align-items:start;animation:surge .5s var(--curva-assentar) both}
+.doc .folha-btn{border:0;padding:0;background:none;cursor:zoom-in;display:block;width:100%;max-width:min(640px,calc((100dvh - 190px) * 0.7071));min-width:min(100%,420px);justify-self:end}
+.doc .pdf-folha{border-radius:8px;box-shadow:0 0 0 1px var(--linha),0 24px 60px -24px rgba(10,10,10,.35)}
+.info{display:flex;flex-direction:column;gap:14px;position:sticky;top:20px}
+.info .pac{margin:0;font-weight:700;font-size:17px}
+.info ul{margin:0;padding-left:18px;color:var(--apagada);font-size:14px}
+.info ul li{margin:0 0 4px}
+.pequeno{margin:0;font-size:13px;color:var(--apagada)}
+.cod{font:500 18px/1 "Familjen Grotesk",monospace;letter-spacing:.1em;color:var(--tinta)}
+.btn{height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--toque);background:var(--acento);color:var(--sobre-acento);font:500 14px/1 "Schibsted Grotesk","Nunito Sans",sans-serif;cursor:pointer;align-self:start}
+.btn:hover{background:var(--toque)}
+
+.aviso{max-width:640px;width:100%;margin:0 auto;border:1px solid var(--linha);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:10px;animation:surge .4s var(--curva-assentar) both}
+.aviso .msg{margin:0;color:var(--apagada)}
+.aviso.anda{border-color:var(--creme-linha);background:var(--suave)}
+.opcoes{display:flex;flex-wrap:wrap;gap:8px}
+.opcoes:empty{display:none}
+.opcao{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border-radius:14px;padding:10px 14px;text-align:start;min-height:44px;color:var(--tinta)}
+.opcao b{font-weight:700}
+.opcao small{color:var(--apagada);font-size:13px}
+
+/* Visor do documento */
+#visor{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100%;height:100%}
+#visor::backdrop{background:rgba(250,250,250,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+:root[data-theme=dark] #visor::backdrop{background:rgba(10,10,10,.6)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #visor::backdrop{background:rgba(10,10,10,.6)}}
+.visor-in{height:100%;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px 16px 32px}
+#fechar{position:sticky;top:0;align-self:flex-end;z-index:2;background:var(--caixa);border:1px solid var(--linha);box-shadow:var(--sombra-1)}
+
+/* Botões de escolher a vista: lista, tabela ou quadro */
+.ctl{border-radius:999px;padding:0 16px;font-size:14px;min-height:40px;line-height:1.2}
+.ctl[aria-pressed=true]{color:var(--sobre-acento);background:var(--acento)}
+
+/* Lista, tabela e campo a completar */
+.topo-tela h1{font:300 28px/1.15 "Commissioner","Lexend",sans-serif;letter-spacing:-.04em;margin:0}
+.lista{display:flex;flex-direction:column;gap:12px}
+.receita{background:var(--caixa);border:1px solid var(--linha);border-radius:16px;box-shadow:var(--sombra-1);animation:surge .4s var(--curva-assentar) both}
+.receita:hover{border-color:var(--creme-linha)}
+.cartao-btn{border:0;background:none;padding:16px 18px;width:100%;text-align:start;cursor:pointer;display:flex;flex-direction:column;gap:5px}
+.cartao-btn .data{font-weight:700;font-size:16px}
+.cartao-btn .linha{color:var(--apagada);font-size:14px}
+.cartao-btn .ler{color:var(--acento);font:500 14px/1.2 "Schibsted Grotesk","Nunito Sans",sans-serif;margin-top:6px}
+.tabela-caixa{overflow-x:auto;border:1px solid var(--linha);border-radius:16px;background:var(--caixa);box-shadow:var(--sombra-1)}
+.tabela{border-collapse:collapse;width:100%;font-size:14.5px}
+.tabela th{font:500 11px/1.2 "Lexend",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--rotulo);text-align:start;padding:12px 14px;border-bottom:1px solid var(--linha)}
+.tabela td{padding:12px 14px;border-bottom:1px solid var(--linha);vertical-align:top;color:var(--apagada)}
+.tabela td.num{color:var(--tinta);white-space:nowrap;font-weight:600}
+.tabela td.de{color:var(--tinta)}
+.tabela tr:last-child td{border-bottom:0}
+.btn-sm{height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--creme-linha);background:transparent;color:var(--acento);font:500 13.5px/1 "Schibsted Grotesk","Nunito Sans",sans-serif;cursor:pointer;white-space:nowrap}
+.btn-sm:hover{background:var(--suave)}
+.campo-rot{font-size:14px;color:var(--apagada)}
+.campo-linha{display:flex;gap:8px;width:100%}
+.campo{flex:1;border:1px solid var(--linha);border-radius:12px;background:var(--caixa);color:var(--tinta);font:inherit;padding:10px 12px;min-height:44px}
+.topo-tela .pequeno{margin-top:4px}
+
+.selo-cancelado{margin:0;padding:8px 14px;border-radius:999px;border:1px solid var(--falta);color:var(--falta);font:500 14px/1.2 "Schibsted Grotesk","Nunito Sans",sans-serif}
+
+/* Cancelar o documento (só na página do médico), com confirmação */
+.cancela,.cancela svg{color:var(--falta)}
+.cancela:hover{color:var(--falta)}
+#confirma{margin:auto;padding:0;width:min(420px,calc(100vw - 28px));border:1px solid var(--linha);border-radius:16px;background:var(--caixa);color:var(--tinta);box-shadow:0 24px 60px -18px rgba(17,17,27,.35)}
+#confirma::backdrop{background:rgba(10,10,10,.45)}
+.confirma-in{display:flex;flex-direction:column;gap:10px;padding:20px}
+.confirma-in h2{font:300 24px/1.2 "Commissioner","Lexend",sans-serif;letter-spacing:-.03em;margin:0}
+.confirma-doc{margin:0;font-weight:700}
+.confirma-in .campo{flex:none;width:100%}
+.confirma-erro{margin:0;font-size:14px;color:var(--falta)}
+.confirma-bts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:6px}
+.confirma-bts .acao{padding:0 16px;min-height:44px}
+.perigo{border:0;background:var(--falta);color:var(--bg);cursor:pointer}
+.confirma-bts .acao:disabled{opacity:.6;cursor:default}
+
+/* Botão do usuário (só no site da Apotheca) */
+.usuario-btn{position:fixed;top:14px;right:14px;z-index:26;width:44px;height:44px;border-radius:999px;display:grid;place-items:center;padding:0}
+.usuario-btn svg{width:20px;height:20px}
+.usuario-menu{position:fixed;inset:66px 14px auto auto;margin:0;min-width:220px;max-width:min(320px,calc(100vw - 28px));padding:16px;border:1px solid var(--linha);border-radius:16px;background:var(--caixa);color:var(--tinta);box-shadow:0 24px 60px -18px rgba(17,17,27,.35)}
+.usuario-nome{margin:6px 0 0;font-size:15px;overflow-wrap:anywhere}
+.usuario-menu form{margin:14px 0 0}
+
+@media (max-width:767px){
+ .usuario-btn{top:10px;right:10px}
+ .usuario-menu{inset:62px 10px auto auto}
+ .doc{grid-template-columns:minmax(0,1fr);gap:18px}
+ .info{position:static}
+ .estado{font-size:23px}
+ .grade{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+ .tabela td,.tabela th{padding:10px}
+}
+@media (prefers-reduced-motion:reduce){
+ .pdf-folha,.agora .ponto,.agora .t,.doc,.aviso,.receita,.passo .d{animation:none!important}
+ .agora .t{color:var(--tinta);background:none}
+}
+
+/* Impressão: só as páginas do documento */
+#impressao{display:none}
+@page{size:A4;margin:0}
+@media print{
+ html,body{background:#fff!important}
+ body:has(>#impressao)>*:not(#impressao){display:none!important}
+ #impressao{display:block}
+ #impressao img{display:block;width:100%;height:auto;max-height:99vh;object-fit:contain;break-after:page}
+ #impressao img:last-child{break-after:auto}
+}

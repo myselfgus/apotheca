@@ -1,7 +1,6 @@
 import type { PrescriberAgent } from "./agentes/prescriber";
 import { diretorio } from "./diretorio";
 import type { Registro } from "./dominio/tipos";
-import { chaveModelo, renderizarModeloAnvisa } from "./render/modelo-anvisa";
 import { getAgentByName } from "agents";
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "./env";
@@ -12,10 +11,13 @@ import { autorizar, certificado, retornoAssinatura } from "./acesso/paginas";
 import { entrarSncr, paginaSncr, retornoSncr } from "./acesso/sncr";
 import { operacoes } from "./acesso/operacoes";
 import { arquivoValidador, preflight, validacaoComCodigo, verificacao } from "./entrega";
+import { paginaPedido } from "./pagina/rotas";
+import { rotasEntradaPaciente } from "./paciente/entrada";
 
 export { PrescriberAgent, PrescriberPaciente } from "./agentes/prescriber";
 export { EmissaoWorkflow } from "./workflows/emissao";
-export { ApothecaRpc } from "./acesso/rpc";
+export { ApothecaDoPaciente } from "./agentes/apotheca-do-paciente";
+export { ApothecaRpc, ApothecaPagina, ApothecaPaciente, ApothecaPacientePagina } from "./acesso/rpc";
 
 const api = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext & { props?: { medico_id?: string } }) {
@@ -71,6 +73,7 @@ const site = {
       // Prévia do PDF no modelo oficial da Anvisa a partir de um registro de teste (não grava, não numera, não assina).
       const previa = (b as unknown as { previa?: Registro }).previa;
       if (previa) {
+        const { chaveModelo, renderizarModeloAnvisa } = await import("./render/modelo-anvisa");
         const m = await env.DOCS.get(chaveModelo(previa.tipo));
         if (!m) return new Response("sem modelo", { status: 404 });
         return new Response(await renderizarModeloAnvisa(previa, env.BASE_URL, new Uint8Array(await m.arrayBuffer())), { headers: { "content-type": "application/pdf" } });
@@ -118,7 +121,7 @@ function oauth(env: Env) {
 }
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     // Endereço principal é o BASE_URL. Pelo endereço .br ficam só o retorno do SNCR e os documentos (QR já impressos);
     // o resto é redirecionado para o endereço principal.
     const url = new URL(request.url);
@@ -127,6 +130,13 @@ export default {
     const principal = new URL(env.BASE_URL);
     if (url.hostname !== principal.hostname && url.hostname !== "localhost" && !/^\/(entrar\/sncr\/|d\/|saude$)/.test(url.pathname))
       return Response.redirect(`${env.BASE_URL}${url.pathname}${url.search}`, 308);
+    // Parte C: raiz de entrada, volta do login único e página direta do paciente.
+    // Só / exato, /entrar-paciente e /paciente*; todo o resto segue como antes.
+    const entrada = await rotasEntradaPaciente(request, env);
+    if (entrada) return entrada;
+    // Página própria do pedido (/home), só para o médico com o login do Access.
+    const pagina = await paginaPedido(request, env);
+    if (pagina) return pagina;
     return oauth(env).fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;

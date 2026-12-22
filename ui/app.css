@@ -21,3 +21,9 @@ body{font:400 14px/1.55 "Nunito Sans",var(--font-sans,ui-sans-serif),system-ui,s
 .cod{font:500 24px/1 "Familjen Grotesk",var(--font-mono,monospace);letter-spacing:.1em;margin:0}
 .btn{height:42px;padding:0 18px;border-radius:12px;border:1px solid var(--toque);background:var(--topazio);color:#fff;font:500 13.5px/1 "Schibsted Grotesk","Nunito Sans",sans-serif;cursor:pointer}
 .btn.pri{background:#27272a;border-color:#27272a}
+.e-escolha{color:var(--topazio)}
+.opc{display:grid;gap:8px;margin:0 0 12px}
+.op{min-height:42px;padding:10px 16px;border-radius:12px;border:1px solid var(--creme-linha);background:var(--suave);color:var(--tinta);font:500 13.5px/1.35 "Schibsted Grotesk","Nunito Sans",sans-serif;text-align:left;cursor:pointer}
+.op:hover:not(:disabled){border-color:var(--topazio)}
+.op:disabled{cursor:default;opacity:.55}
+.op.sel{opacity:1;border-color:var(--topazio);background:#fff;color:var(--toque)}
