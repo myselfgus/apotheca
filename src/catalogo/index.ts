@@ -51,6 +51,24 @@ export async function ehRet(env: Env, ingrediente: string): Promise<boolean> {
   return !!t;
 }
 
+/** Liberação escrita na embalagem registrada na Anvisa ("0,5 MG COM  LIB PROL CT BL..."). Sem nada escrito, é a comum. */
+export function liberacaoDaEmbalagem(emb?: string | null): string {
+  const m = /\bLIB\.?\s*(PROL|RETARD|RET|MOD|CONT)/i.exec(emb ?? "");
+  if (!m) return "";
+  return ({ PROL: "prolongada", RETARD: "retardada", RET: "retardada", MOD: "modificada", CONT: "controlada" } as Record<string, string>)[m[1].toUpperCase()];
+}
+const comLiberacao = (forma: string | null | undefined, emb?: string | null): string => {
+  const l = liberacaoDaEmbalagem(emb);
+  return l && forma && !/libera[cç][aã]o/i.test(forma) ? `${forma} de liberação ${l}` : forma ?? "";
+};
+
+/** Como o médico diz que é o de ação longa: "Frontal XR", "Rivotril SR", "liberação prolongada". */
+const SIGLA = "XRO|XR|XL|SR|CR|ER|LP|LA|OD|AP|CD|MR|UNO|RETARD";
+const RE_LONGA = new RegExp(`\\b(?:${SIGLA})\\b`);
+const RE_LONGA_PALAVRAS = /\blibera[cç][aã]o\s+(?:prolongada|controlada|modificada|lenta|estendida)|\ba[cç][aã]o\s+prolongada/i;
+const semLiberacao = (t: string) => t.replace(/\b(?:comprimidos?|c[aá]psulas?)?\s*(?:de\s+)?(?:libera[cç][aã]o|a[cç][aã]o)\s+(?:prolongada|controlada|modificada|lenta|estendida|retardada)/gi, " ")
+  .replace(new RegExp(`(\\S)\\s+(?:${SIGLA})(?=\\s|$)`, "gi"), "$1").replace(/\s+/g, " ").trim();
+
 const normDose = (s: string) => s.toLowerCase().replace(/\s+/g, "").replace(/,0+(?=[a-zµ%])/g, "").replace(/\.0+(?=[a-zµ%])/g, "").replace(",", ".");
 
 /** Quando o catálogo não traz a concentração, ela costuma estar no começo da embalagem: "(30 + 60 + 100 + 60) MG SOL INJ ... X 1 ML". */
@@ -85,7 +103,7 @@ async function buscarAssociacao(env: Env, partes: string[], limite: number): Pro
        WHERE dpi.product_id = (SELECT product_id FROM drug_presentations WHERE id = ?1) ORDER BY di.name`).bind(a.apresentacao_id).all<{ id: string; name: string }>();
     const ls = await Promise.all(comp.results.map((x) => listaDoIngrediente(env, x.id)));
     out.push({ apresentacao_id: a.apresentacao_id, ingrediente_id: comp.results[0]?.id ?? "", ingrediente: comp.results.map((x) => x.name).join(" + "), marca: a.marca,
-      concentracao: a.concentracao ?? concentracaoDaEmbalagem(a.embalagem), forma: a.forma, via: a.via, embalagem: a.embalagem, lista_344: maisRestritiva(ls) });
+      concentracao: a.concentracao ?? concentracaoDaEmbalagem(a.embalagem), forma: comLiberacao(a.forma, a.embalagem), via: a.via, embalagem: a.embalagem, lista_344: maisRestritiva(ls) });
   }
   return out;
 }
@@ -119,6 +137,11 @@ export async function buscar(env: Env, termo: string, limite = 20): Promise<Apre
   let filtrados = results.filter((r) => marcaPedida || r.n_ingredientes === 1 || nome.includes(" "));
   if (!filtrados.length) filtrados = results;
   if (dose) { const comDose = filtrados.filter((r) => normDose(r.concentracao ?? "") === dose); if (comDose.length) filtrados = comDose; }
+  // O nome com a sigla ("Frontal XR") não existe no catálogo, que guarda "FRONTAL": procura de novo sem ela.
+  if (!results.length) {
+    const sem = semLiberacao(termo);
+    return sem && norm(sem) !== norm(termo) ? buscar(env, sem, limite) : [];
+  }
   const listas = new Map<string, string | null>();
   const lista = async (id: string) => { if (!listas.has(id)) listas.set(id, await listaDoIngrediente(env, id)); return listas.get(id) ?? null; };
   const out: Apresentacao[] = [];
@@ -135,9 +158,9 @@ export async function buscar(env: Env, termo: string, limite = 20): Promise<Apre
         `SELECT di.id, di.name FROM drug_product_ingredients dpi JOIN drug_ingredients di ON di.id = dpi.ingredient_id
          WHERE dpi.product_id = (SELECT product_id FROM drug_presentations WHERE id = ?1) ORDER BY di.name`).bind(a.apresentacao_id).all<{ id: string; name: string }>();
       const ls = await Promise.all(comp.results.map((x) => lista(x.id)));
-      out.push({ ...resto, ingrediente: comp.results.map((x) => x.name).join(" + "), concentracao: a.concentracao ?? concentracaoDaEmbalagem(a.embalagem), lista_344: maisRestritiva(ls) });
+      out.push({ ...resto, ingrediente: comp.results.map((x) => x.name).join(" + "), concentracao: a.concentracao ?? concentracaoDaEmbalagem(a.embalagem), forma: comLiberacao(a.forma, a.embalagem), lista_344: maisRestritiva(ls) });
     } else {
-      out.push({ ...resto, concentracao: a.concentracao ?? concentracaoDaEmbalagem(a.embalagem), lista_344: await lista(a.ingrediente_id) });
+      out.push({ ...resto, concentracao: a.concentracao ?? concentracaoDaEmbalagem(a.embalagem), forma: comLiberacao(a.forma, a.embalagem), lista_344: await lista(a.ingrediente_id) });
     }
   }
   return out;
@@ -156,7 +179,7 @@ export async function listaPorNome(env: Env, nome: string): Promise<{ lista: str
 }
 
 /** Escolhe a apresentação que corresponde ao que o médico disse; usa o Clef quando sobram opções realmente diferentes. */
-export async function resolver(env: Env, item: { medicamento: string; concentracao?: string; forma?: string }): Promise<Apresentacao | { candidatos: Apresentacao[] }> {
+export async function resolver(env: Env, item: { medicamento: string; concentracao?: string; forma?: string; instrucoes?: string }): Promise<Apresentacao | { candidatos: Apresentacao[] }> {
   const termo = [item.medicamento, item.concentracao].filter(Boolean).join(" ");
   let cands = await buscar(env, termo, 40);
   if (!cands.length) cands = await buscar(env, item.medicamento, 40);
@@ -174,7 +197,29 @@ export async function resolver(env: Env, item: { medicamento: string; concentrac
   }
   let distintos = [...grupos.values()];
   if (item.forma) { const f = distintos.filter((c) => norm(c.forma ?? "").startsWith(norm(item.forma!).slice(0, 5))); if (f.length) distintos = f; }
-  if (distintos.length === 1) return distintos[0];
+  // A comum e a de liberação prolongada são remédios diferentes: vale a que o médico disse; se ele não disse, a comum.
+  const dito = [item.medicamento, item.concentracao, item.forma, item.instrucoes].filter(Boolean).join(" ");
+  const pediuLonga = RE_LONGA_PALAVRAS.test(dito) || RE_LONGA.test([item.medicamento, item.concentracao, item.forma].filter(Boolean).join(" ").toUpperCase());
+  const longa = (c: Apresentacao) => /libera[cç][aã]o (?:prolongada|controlada|modificada)/i.test(c.forma);
+  const base = (c: Apresentacao) => `${semHidrato(c.ingrediente)}|${normDose(c.concentracao ?? "")}|${norm(c.forma).split(" de liberacao")[0]}`;
+  if (pediuLonga) {
+    const l = distintos.filter(longa);
+    // Há marcas que já trazem a sigla no nome ("VENLIFT OD") sem a embalagem dizer a liberação.
+    const pelaMarca = distintos.filter((c) => RE_LONGA.test(c.marca.toUpperCase()));
+    if (!l.length && !pelaMarca.length) return { candidatos: distintos.slice(0, 12) };
+    distintos = l.length ? l : pelaMarca;
+  } else {
+    const comuns = new Set(distintos.filter((c) => !/libera[cç][aã]o/i.test(c.forma)).map(base));
+    distintos = distintos.filter((c) => !/libera[cç][aã]o/i.test(c.forma) || !comuns.has(base(c)));
+  }
+  // O nome sai como o médico disse: "FRONTAL XR", não só "FRONTAL".
+  const comSigla = (c: Apresentacao): Apresentacao => {
+    if (!longa(c)) return c;
+    const marca = norm(c.marca).replace(/[^a-z0-9 ]/g, ".");
+    const m = new RegExp(`(?:^|[^a-z0-9])${marca}\\s+(${SIGLA.toLowerCase()})(?![a-z0-9])`).exec(norm(dito));
+    return m ? { ...c, marca: `${c.marca} ${m[1].toUpperCase()}` } : c;
+  };
+  if (distintos.length === 1) return comSigla(distintos[0]);
   const opcoes = distintos.slice(0, 12);
   const criteria: Record<string, string> = {};
   opcoes.forEach((c, i) => (criteria[`op${i}`] = `${c.ingrediente} ${c.concentracao} ${c.forma} ${c.via}`));
@@ -183,7 +228,7 @@ export async function resolver(env: Env, item: { medicamento: string; concentrac
     escolha: { type: "choice", instructions: "Qual apresentação corresponde ao medicamento pedido pelo médico (princípio ativo, concentração e forma farmacêutica)? Se o médico não disse a forma, comprimido ou cápsula oral é o habitual.", criteria },
   });
   const r = a.escolha;
-  if (r?.type === "choice" && r.choice !== "nenhuma" && r.confidence >= 0.6) return opcoes[Number(r.choice.slice(2))];
+  if (r?.type === "choice" && r.choice !== "nenhuma" && r.confidence >= 0.6) return comSigla(opcoes[Number(r.choice.slice(2))]);
   return { candidatos: opcoes };
 }
 

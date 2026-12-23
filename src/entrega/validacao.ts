@@ -33,7 +33,7 @@ ol li{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:10px 0;border
 ol li:first-child{border-top:0;padding-top:0}
 ol svg{width:22px;height:22px;margin-top:1px}
 ol b{display:block;font-weight:700}ol small{color:var(--apagada);font-size:13px}
-ul.itens{margin:0 0 10px;padding-left:18px}ul.itens li{margin:0 0 6px}
+ul.itens{margin:0 0 10px;padding-left:18px}ul.itens li{margin:0 0 6px;white-space:pre-line}
 .acoes{display:grid;gap:10px;margin:22px 0}
 .btn{display:flex;align-items:center;justify-content:center;height:48px;border-radius:12px;font:400 14px/1 "Schibsted Grotesk","Nunito Sans",sans-serif;text-decoration:none;border:1px solid var(--linha);color:var(--tinta);background:#fff;cursor:pointer}
 .btn.pri{background:#27272a;border-color:#27272a;color:#fafafa}

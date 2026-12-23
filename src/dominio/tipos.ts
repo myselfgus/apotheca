@@ -3,18 +3,18 @@ export type TipoDocumento =
   | "RECEITA_SIMPLES"
   | "ATESTADO_AFASTAMENTO" | "ATESTADO_ACOMPANHAMENTO" | "ATESTADO_SAUDE" | "DECLARACAO_COMPARECIMENTO"
   | "SOLICITACAO_EXAMES" | "ENCAMINHAMENTO"
-  | "RELATORIO_CIRCUNSTANCIADO" | "RELATORIO_ESPECIALIZADO" | "LAUDO" | "PARECER";
+  | "RELATORIO_CIRCUNSTANCIADO" | "RELATORIO_ESPECIALIZADO" | "LAUDO" | "PARECER" | "DOCUMENTO_LIVRE";
 
 export const TIPOS: TipoDocumento[] = [
   "NRA", "NRB", "NRB2", "NRR", "NRT", "RCE", "RET", "TERMO", "RECEITA_SIMPLES",
   "ATESTADO_AFASTAMENTO", "ATESTADO_ACOMPANHAMENTO", "ATESTADO_SAUDE", "DECLARACAO_COMPARECIMENTO",
-  "SOLICITACAO_EXAMES", "ENCAMINHAMENTO", "RELATORIO_CIRCUNSTANCIADO", "RELATORIO_ESPECIALIZADO", "LAUDO", "PARECER",
+  "SOLICITACAO_EXAMES", "ENCAMINHAMENTO", "RELATORIO_CIRCUNSTANCIADO", "RELATORIO_ESPECIALIZADO", "LAUDO", "PARECER", "DOCUMENTO_LIVRE",
 ];
 
 export const CONTROLADOS: TipoDocumento[] = ["NRA", "NRB", "NRB2", "NRR", "NRT", "RCE", "RET"];
 export const NOTIFICACOES: TipoDocumento[] = ["NRA", "NRB", "NRB2", "NRR", "NRT"];
 export const RECEITAS: TipoDocumento[] = [...CONTROLADOS, "RECEITA_SIMPLES"];
-export const TEXTO_LIVRE: TipoDocumento[] = ["RELATORIO_CIRCUNSTANCIADO", "RELATORIO_ESPECIALIZADO", "LAUDO", "PARECER", "ENCAMINHAMENTO"];
+export const TEXTO_LIVRE: TipoDocumento[] = ["RELATORIO_CIRCUNSTANCIADO", "RELATORIO_ESPECIALIZADO", "LAUDO", "PARECER", "ENCAMINHAMENTO", "DOCUMENTO_LIVRE"];
 
 export const NOME_TIPO: Record<TipoDocumento, string> = {
   NRA: "Notificação de Receita A",
@@ -36,6 +36,7 @@ export const NOME_TIPO: Record<TipoDocumento, string> = {
   RELATORIO_ESPECIALIZADO: "Relatório médico especializado",
   LAUDO: "Laudo médico",
   PARECER: "Parecer técnico",
+  DOCUMENTO_LIVRE: "Documento médico",
 };
 
 /** OIDs do ITI (ADE-ICP-04.01) para o tipo de documento de saúde. */
@@ -48,6 +49,7 @@ export const OID_TIPO: Record<TipoDocumento, string> = {
   SOLICITACAO_EXAMES: "2.16.76.1.12.1.3",
   ENCAMINHAMENTO: "2.16.76.1.12.1.11", RELATORIO_CIRCUNSTANCIADO: "2.16.76.1.12.1.11",
   RELATORIO_ESPECIALIZADO: "2.16.76.1.12.1.11", LAUDO: "2.16.76.1.12.1.11", PARECER: "2.16.76.1.12.1.11",
+  DOCUMENTO_LIVRE: "2.16.76.1.12.1.11",
 };
 export const OID_CPF_PACIENTE = "2.16.76.1.12.1.9.1";
 export const OID_CNES = "2.16.76.1.12.1.10.1";
@@ -60,7 +62,7 @@ export type OndeBuscar = "paciente" | "medico" | "catalogo" | "receita_anterior"
 export type Recusa = { campo: string; regra: string; onde_buscar: OndeBuscar };
 
 export interface Endereco {
-  logradouro: string; numero: string; complemento?: string; bairro?: string; cidade: string; uf: string; cep?: string;
+  logradouro: string; numero?: string; complemento?: string; bairro?: string; cidade: string; uf: string; cep?: string;
 }
 
 export interface Prescritor {
@@ -80,6 +82,8 @@ export interface ItemReceita {
   atc?: string | null;
   /** Partes do medicamento, como vêm do catálogo (os receituários eletrônicos da Anvisa têm um campo para cada). */
   substancia?: string; concentracao?: string; forma?: string;
+  /** Item em texto livre: o que o médico escreveu, impresso palavra por palavra (manipulado, fórmula, produto fora do catálogo). */
+  texto_livre?: string;
 }
 
 export interface Registro {
@@ -99,6 +103,7 @@ export interface Registro {
   texto?: string;                           // relatório, laudo, parecer, encaminhamento
   afastamento?: { dias: number; inicio: string };
   comparecimento?: { data: string; inicio: string; fim: string };
+  titulo?: string;                          // documento livre: o título impresso
   destino?: string;                         // encaminhamento: especialidade ou serviço
   assinatura?: { tipo: "qualificada"; hash_sha256: string; certificado?: string; carimbo_tempo?: string };
   substitui?: string;

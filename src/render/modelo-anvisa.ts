@@ -202,7 +202,16 @@ export async function renderizarModeloAnvisa(r: Registro, baseUrl: string, model
 
   // Prescrição: um medicamento por receituário eletrônico.
   const it = r.itens?.[0];
-  if (it) {
+  if (it?.texto_livre) {
+    // Texto livre: o que o médico escreveu ocupa o espaço da prescrição, com as linhas dele. A letra diminui até caber; nada é cortado.
+    const x = L.poso[0], larg = L.caixa_prescricao[2] - 10 - x, topo = abaixo(L.med) + 6, fundo = L.caixa_prescricao[3] - (r.motivo ? 26 : 8);
+    const partir = (tam: number) => it.texto_livre!.split("\n").flatMap((l) => (l.trim() ? c.quebrar(l, larg, tam) : [""]));
+    let tam = 12.5, linhas = partir(tam);
+    while (tam > 7 && linhas.length * tam * 1.3 > fundo - topo) { tam -= 0.5; linhas = partir(tam); }
+    if (linhas.length * tam * 1.3 > fundo - topo) throw new Error("texto livre não cabe no receituário oficial");
+    linhas.forEach((l, i) => { if (l) c.texto(l, x, topo + tam + i * tam * 1.3, tam); });
+    if (r.motivo) c.linha(`Indicação: CID-10 ${r.motivo.codigo}${r.motivo.descricao ? ` · ${r.motivo.descricao}` : ""}`, x, L.caixa_prescricao[3] - 10, larg, 11);
+  } else if (it) {
     const dirPresc = L.caixa_prescricao[2] - 10;
     const partes = partesDoItem(it);
     const xVal = L.med[2] + 6;

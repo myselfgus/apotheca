@@ -7,9 +7,11 @@ export interface PedidoEstruturado {
   paciente: { nome?: string; cpf?: string };
   documentos: Array<{
     tipo_sugerido?: TipoDocumento;
-    itens?: Array<{ medicamento: string; concentracao?: string; forma?: string; via?: string; dose?: string; frequencia?: string; duracao_dias?: number; quantidade?: string; instrucoes?: string }>;
+    itens?: Array<{ medicamento: string; concentracao?: string; forma?: string; via?: string; dose?: string; frequencia?: string; duracao_dias?: number; quantidade?: string; instrucoes?: string; texto_livre?: string; fora_do_catalogo?: boolean }>;
     exames?: string[];
     texto?: string;
+    /** Documento livre: o título impresso. */
+    titulo?: string;
     cid?: string;
     afastamento_dias?: number;
     destino?: string;

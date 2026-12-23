@@ -11,7 +11,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const remetente = (env: Env) => ({ email: env.EMAIL_REMETENTE, name: "Apotheca" });
 
 function pagina(titulo: string, corpo: string) {
-  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(titulo)}</title>${LINKS_ICONE}
+  return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>${esc(titulo)}</title>${LINKS_ICONE}
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 20px;color:#1a1a1a}h1{font-size:22px}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px}dt{color:#666}input,button{font:inherit;padding:8px 12px}button{cursor:pointer}.ok{color:#0a6b2d}.nao{color:#a11}</style>
 <body>${corpo}</body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
 }
@@ -260,7 +260,7 @@ export async function enviarRepm(env: Env, _documento_id: string) {
 /** Pasta do paciente (wsk): arquivos/<tipo>/ recebe o PDF assinado, gravado pelo PatientAgent. */
 const PASTA_TIPO: Partial<Record<keyof typeof NOME_TIPO, string>> = {
   ATESTADO_AFASTAMENTO: "atestados", ATESTADO_ACOMPANHAMENTO: "atestados", ATESTADO_SAUDE: "atestados", DECLARACAO_COMPARECIMENTO: "atestados",
-  ENCAMINHAMENTO: "atestados", RELATORIO_CIRCUNSTANCIADO: "atestados", RELATORIO_ESPECIALIZADO: "atestados", LAUDO: "atestados", PARECER: "atestados",
+  ENCAMINHAMENTO: "atestados", RELATORIO_CIRCUNSTANCIADO: "atestados", RELATORIO_ESPECIALIZADO: "atestados", LAUDO: "atestados", PARECER: "atestados", DOCUMENTO_LIVRE: "atestados",
   SOLICITACAO_EXAMES: "exames",
 };
 export async function guardarNaPasta(env: Env, documento_id: string): Promise<string | null> {

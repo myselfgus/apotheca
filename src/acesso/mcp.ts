@@ -21,7 +21,7 @@ export function servidor(env: Env, medico_id: string) {
     }],
   }));
   s.registerTool("prescrever", {
-    description: "Faz a prescrição: recebe o pedido do médico em texto livre (receitas comuns e de controle especial, atestados, declarações, pedidos de exame, encaminhamentos, relatórios, laudos) e devolve os documentos emitidos e assinados, com link e código de acesso. O que faltar (apresentação, posologia, dados do paciente) o Apotheca resolve; se algo só o médico pode dar, a resposta diz o quê. Repetir com a mesma chave não emite de novo.",
+    description: "Faz a prescrição: recebe o pedido do médico em texto livre (receitas comuns e de controle especial, atestados, declarações, pedidos de exame, encaminhamentos, relatórios, laudos; receita comum, receita de controle especial ou documento em texto livre, com o texto do médico palavra por palavra, para manipulados e o que não está no catálogo) e devolve os documentos emitidos e assinados, com link e código de acesso. O que faltar (apresentação, posologia, dados do paciente) o Apotheca resolve; se algo só o médico pode dar, a resposta diz o quê. Repetir com a mesma chave não emite de novo.",
     inputSchema: {
       texto: z.string().describe("O pedido, como o médico falaria."),
       paciente: z.object({ slug: z.string().optional(), cpf: z.string().optional(), nome: z.string().optional() }).optional(),
