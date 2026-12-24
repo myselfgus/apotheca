@@ -36,7 +36,7 @@ export function quantidadePorExtenso(q: string): string {
 const dataBr = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
 const horaBr = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
 const soData = (iso: string) => new Date(iso.length === 10 ? iso + "T12:00:00-03:00" : iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
-const endereco = (e?: Registro["paciente"]["endereco"]) => e ? [e.logradouro && `${e.logradouro}, ${e.numero}`, e.complemento, e.bairro, e.cidade && `${e.cidade}/${e.uf}`, e.cep && `CEP ${e.cep}`].filter(Boolean).join(" · ") : "";
+const endereco = (e?: Registro["paciente"]["endereco"]) => e ? [[e.logradouro, e.numero].filter(Boolean).join(", "), e.complemento, e.bairro, e.cidade && `${e.cidade}/${e.uf}`, e.cep && `CEP ${e.cep}`].filter(Boolean).join(" · ") : "";
 const mascaraCpf = (c?: string) => c ? c.replace(/\D/g, "").replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : "";
 const PROFISSAO: Record<string, string> = { CRM: "Médico", CRO: "Cirurgião-dentista", CRMV: "Médico-veterinário", COREN: "Enfermeiro" };
 const PROFISSAO_F: Record<string, string> = { CRM: "Médica", CRO: "Cirurgiã-dentista", CRMV: "Médica-veterinária", COREN: "Enfermeira" };
@@ -284,8 +284,11 @@ export async function renderizar(r: Registro, baseUrl: string): Promise<Uint8Arr
 
   // Título do documento
   const tamT = 26;
-  e.escrever(r.tipo === "RCE" ? "Receituário de Controle Especial" : NOME_TIPO[r.tipo], M, e.y - tamT, f.titulo, tamT, TINTA, -0.02);
-  e.y -= tamT + 8;
+  if (r.titulo) e.paragrafo(r.titulo, { fonte: f.titulo, tam: tamT, entrelinha: 1.15 });
+  else {
+    e.escrever(r.tipo === "RCE" ? "Receituário de Controle Especial" : NOME_TIPO[r.tipo], M, e.y - tamT, f.titulo, tamT, TINTA, -0.02);
+    e.y -= tamT + 8;
+  }
   if (r.sncr?.numero) {
     e.escrever(`Número ${r.sncr.numero}`, M, e.y - 11, f.numeroForte, 11, TINTA, 0.04);
     e.y -= 16;
@@ -311,6 +314,8 @@ export async function renderizar(r: Registro, baseUrl: string): Promise<Uint8Arr
     e.escrever("PRESCRIÇÃO", M, e.y - 9.5, f.destaque, 9.5, APAGADA, 0.16);
     e.y -= 18;
     r.itens.forEach((it, i) => {
+      // Texto livre: palavra por palavra, com as linhas do médico.
+      if (it.texto_livre) { e.paragrafo(it.texto_livre, { fonte: f.corpo, tam: 11.5, entrelinha: 1.5 }); e.espaco(10); return; }
       e.garantir(48);
       const n = `${i + 1}.`;
       e.escrever(n, M, e.y - 11.5, f.numeroForte, 11, TINTA);
@@ -338,7 +343,6 @@ export async function renderizar(r: Registro, baseUrl: string): Promise<Uint8Arr
     e.paragrafo("Assinatura do paciente ou responsável: _________________________________________", { tam: 10 });
     e.paragrafo("O paciente assina este termo à parte, no próprio documento ou por assinatura eletrônica avançada ou qualificada (RDC 1.000/2025).", { tam: 8, cor: APAGADA });
   }
-  if (r.substitui) e.paragrafo(`Este documento substitui o documento ${r.substitui}.`, { tam: 9, cor: APAGADA });
   if (NOTIFICACOES.includes(r.tipo) || r.tipo === "RCE") {
     e.espaco(14);
     e.rotulo("Identificação do comprador / Identificação do fornecedor");
@@ -410,6 +414,8 @@ export async function renderizarReceitaSimples(r: Registro, baseUrl: string): Pr
     e.escrever("PRESCRIÇÃO", M, e.y - 9.5, f.destaque, 9.5, APAGADA, 0.16);
     e.y -= 18;
     r.itens.forEach((it, i) => {
+      // Texto livre: palavra por palavra, com as linhas do médico.
+      if (it.texto_livre) { e.paragrafo(it.texto_livre, { fonte: f.corpo, tam: 11.5, entrelinha: 1.5 }); e.espaco(10); return; }
       e.garantir(48);
       e.escrever(`${i + 1}.`, M, e.y - 11.5, f.numeroForte, 11, TINTA);
       const partes = partesDoItem(it);

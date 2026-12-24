@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import { classificar, cid as buscarCid, listaPorNome, resolver, tipoPorLista, ehRet } from "../catalogo";
+import { controleNoTexto } from "../catalogo/texto-livre";
 import { NOTIFICACOES, type ItemReceita, type PacienteRegistro, type Prescritor, type Recusa, type Registro, type TipoDocumento } from "../dominio/tipos";
 import type { PedidoEstruturado } from "../ia/interpretar";
 import { dataDoComparecimento, ehData, hojeSaoPaulo, hora } from "../ia/decisoes";
@@ -29,6 +30,23 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
     if (d.itens?.length) {
       for (const it of d.itens) {
         const rec: Recusa[] = [];
+        // Texto livre: sai como o médico escreveu, sem catálogo. O receituário é o que ele pediu, a não ser que o texto
+        // cite substância que por lei vai em outro.
+        if (it.texto_livre?.trim()) {
+          const texto_livre = it.texto_livre.trim();
+          const { lista, ret } = await controleNoTexto(env, texto_livre);
+          const tipo: TipoDocumento = lista ? tipoPorLista(lista) : d.tipo_sugerido === "RCE" ? "RCE" : ret ? "RET" : "RECEITA_SIMPLES";
+          const item: ItemReceita = { descricao: texto_livre, texto_livre, lista_344: lista };
+          if (NOTIFICACOES.includes(tipo) || tipo === "RCE") {
+            out.push({ tipo, registro: { ...base, tipo, itens: [item], motivo, substitui: d.substitui }, recusas: rec });
+            if (tipo === "NRR" || tipo === "NRT") out.push({ tipo: "TERMO", registro: { ...base, tipo: "TERMO", texto: termoTexto(tipo, item, paciente) }, recusas: [] });
+          } else {
+            const g = receitas.get(tipo) ?? { itens: [], recusas: [] };
+            g.itens.push(item); g.motivo = g.motivo ?? motivo; g.substitui = g.substitui ?? d.substitui;
+            receitas.set(tipo, g);
+          }
+          continue;
+        }
         const ap = await resolver(env, it);
         let item: ItemReceita = {
           descricao: [it.medicamento, it.concentracao, it.forma].filter(Boolean).join(" "), via: it.via, dose: it.dose,
@@ -40,7 +58,13 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
           const l = await listaPorNome(env, it.medicamento);
           tipo = l.lista ? tipoPorLista(l.lista) : tipoPorLista(null, { ret: await ehRet(env, l.ingrediente ?? it.medicamento) });
           item.lista_344 = l.lista;
-          rec.push({ campo: `medicamento:${it.medicamento}`, regra: ap.candidatos.length ? `Mais de uma apresentação possível: ${ap.candidatos.slice(0, 5).map((c) => [c.marca, c.concentracao, c.forma].filter(Boolean).join(" ")).join("; ")}` : "Medicamento não encontrado no catálogo", onde_buscar: "catalogo" });
+          // Produto que não está no catálogo e o médico pediu assim mesmo: sai com o nome que ele disse.
+          const fora = it.fora_do_catalogo && !ap.candidatos.length;
+          if (fora) {
+            const c = await controleNoTexto(env, item.descricao);
+            item = { ...item, lista_344: c.lista ?? l.lista, substancia: it.medicamento, concentracao: it.concentracao, forma: it.forma };
+            tipo = item.lista_344 ? tipoPorLista(item.lista_344) : d.tipo_sugerido === "RCE" ? "RCE" : c.ret ? "RET" : tipo;
+          } else rec.push({ campo: `medicamento:${it.medicamento}`, regra: ap.candidatos.length ? `Mais de uma apresentação possível: ${ap.candidatos.slice(0, 5).map((c) => [c.marca, c.concentracao, c.forma].filter(Boolean).join(" ")).join("; ")}` : "Medicamento não encontrado no catálogo", onde_buscar: "catalogo" });
         } else {
           tipo = await classificar(env, ap);
           const atc = ap.ingrediente_id ? (await env.CT.prepare("SELECT atc FROM drug_ingredients WHERE id = ?").bind(ap.ingrediente_id).first<{ atc: string | null }>().catch(() => null))?.atc ?? null : null;
@@ -75,7 +99,7 @@ export async function montar(env: Env, est: PedidoEstruturado, prescritor: Presc
     out.push({
       tipo,
       registro: {
-        ...base, tipo, motivo, exames: d.exames, texto: d.texto, destino: d.destino, substitui: d.substitui,
+        ...base, tipo, motivo, exames: d.exames, texto: d.texto, titulo: tipo === "DOCUMENTO_LIVRE" ? d.titulo : undefined, destino: d.destino, substitui: d.substitui,
         afastamento: d.afastamento_dias ? { dias: d.afastamento_dias, inicio: hoje } : undefined,
         comparecimento: c ? { data: dataComparecimento, inicio: hora(c.inicio) ?? "", fim: hora(c.fim) ?? "" } : undefined,
       },

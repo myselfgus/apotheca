@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Apotheca</title>
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/favicon.ico">
@@ -87,6 +87,8 @@ background-size:170% 260%,210% 230%,250% 280%,100% 100%;animation:fumaca 6s ease
 @keyframes pulsa{from{box-shadow:0 0 0 0 color-mix(in srgb,var(--falta) 45%,transparent)}to{box-shadow:0 0 0 10px transparent}}
 #anexos{display:flex;flex-wrap:wrap;gap:6px}
 #anexos:empty{display:none}
+#livres{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+body:not(.vazio) #livres{display:none}
 .anexo{display:inline-flex;align-items:center;gap:6px;padding:4px 4px 4px 12px;border-radius:999px;background:var(--suave);border:1px solid var(--creme-linha);font-size:13.5px;max-width:100%}
 .anexo span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .anexo button{width:28px;height:28px;border:0;border-radius:999px;background:transparent;cursor:pointer;color:var(--apagada);display:grid;place-items:center}
@@ -177,6 +179,11 @@ body:not(.vazio) #achados{top:auto;bottom:calc(100% + 6px)}
         </button>
       </div>
       <ul id="achados" role="listbox" aria-label="Pacientes" hidden></ul></div>
+      <div id="livres" role="group" aria-label="Escrever em texto livre">
+        <button class="ctl vidro" type="button" data-livre="receita" aria-pressed="false">Receita livre</button>
+        <button class="ctl vidro" type="button" data-livre="controle_especial" aria-pressed="false">Controle especial livre</button>
+        <button class="ctl vidro" type="button" data-livre="documento" aria-pressed="false">Documento livre</button>
+      </div>
       <p id="aviso-mic" role="status"></p>
     </form>
   </div>

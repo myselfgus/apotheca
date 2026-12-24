@@ -4,7 +4,7 @@
  * documento emitido ou o que falta.
  */
 import type { Connection } from "agents";
-import type { EntradaPrescricao, RespostaPrescricao } from "../agentes/prescriber";
+import type { EntradaPrescricao, ModoLivre, RespostaPrescricao } from "../agentes/prescriber";
 import { Caminho, type EventoAndamento } from "./passos";
 import * as tela from "./tela";
 
@@ -19,6 +19,8 @@ export interface PedidoDaPagina {
   /** Texto tirado de cada arquivo anexado (receita antiga, pedido de exame). */
   anexos?: { nome: string; texto: string }[];
   paciente?: { slug?: string; nome?: string };
+  /** Texto livre: o corpo sai no documento palavra por palavra. */
+  livre?: { modo: ModoLivre; corpo: string };
 }
 
 type Prescritor = { prescrever(e: EntradaPrescricao, aoAndar?: (evs: EventoAndamento[]) => void): Promise<RespostaPrescricao>; parar(chave: string): Promise<{ parado: boolean }> };
@@ -32,7 +34,9 @@ function lerPedido(dado: unknown): PedidoDaPagina | null {
   const anexos = Array.isArray(m.anexos) ? m.anexos.slice(0, 4).map((a) => ({ nome: curto(a?.nome, 120) || "anexo", texto: curto(a?.texto, LIMITE_ANEXO) })) : [];
   if (!m.texto.trim() && !anexos.length) return null;
   const pac = m.paciente && typeof m.paciente === "object" ? { ...(m.paciente.slug ? { slug: curto(m.paciente.slug, 120) } : {}), ...(m.paciente.nome ? { nome: curto(m.paciente.nome, 160) } : {}) } : undefined;
-  return { tipo: "pedido", chave: curto(m.chave, 80).replace(/[^A-Za-z0-9_-]/g, ""), texto: curto(m.texto, 8000), eco: curto(m.eco, 600) || curto(m.texto, 600), anexos, ...(pac && (pac.slug || pac.nome) ? { paciente: pac } : {}) };
+  const l = m.livre as { modo?: unknown; corpo?: unknown } | undefined;
+  const livre = l && ["receita", "controle_especial", "documento"].includes(l.modo as string) && typeof l.corpo === "string" && l.corpo.trim() ? { modo: l.modo as ModoLivre, corpo: curto(l.corpo.trim(), 8000) } : undefined;
+  return { tipo: "pedido", ...(livre ? { livre } : {}), chave: curto(m.chave, 80).replace(/[^A-Za-z0-9_-]/g, ""), texto: curto(m.texto, 8000), eco: curto(m.eco, 600) || curto(m.texto, 600), anexos, ...(pac && (pac.slug || pac.nome) ? { paciente: pac } : {}) };
 }
 
 /** Texto que vai para o agente: o pedido e, depois dele, o texto de cada anexo. */
@@ -70,7 +74,7 @@ export async function atenderPagina(agente: Prescritor, medico_id: string, conn:
 
   let r: RespostaPrescricao;
   try {
-    r = await agente.prescrever({ medico_id, texto: textoCompleto(p), chave: `pagina-${p.chave}`, paciente: p.paciente, origem: "rpc" }, aoAndar);
+    r = await agente.prescrever({ medico_id, texto: textoCompleto(p), chave: `pagina-${p.chave}`, paciente: p.paciente, origem: "rpc", ...(p.livre ? { livre: p.livre } : {}) }, aoAndar);
   } catch (err) {
     console.error("pagina_pedido", String((err as Error)?.message ?? err).slice(0, 400));
     caminho.terminar(true);
@@ -81,9 +85,11 @@ export async function atenderPagina(agente: Prescritor, medico_id: string, conn:
 
   if (r.estado === "emitido") {
     caminho.terminar(false);
-    caminho.acrescentar("Enviando ao paciente", "Por e-mail e na pasta dele");
-    a2ui(tela.documentos(sid, r.documentos, "Enviado ao paciente por e-mail e guardado na pasta dele.", caminho.passos));
-    mandar({ tipo: "fim", espera: false, emitido: true, resumo: `Emitido e assinado: ${r.documentos.map((d) => `${d.nome} de ${d.paciente}`).join("; ")}. Enviado ao paciente por e-mail e guardado na pasta dele.` });
+    const entrega = r.entrega ?? "Guardado na pasta do paciente.";
+    const foi = entrega.startsWith("Enviado");
+    caminho.acrescentar(foi ? "Enviando ao paciente" : "Guardando", foi ? "Por e-mail e na pasta dele" : "Na pasta do paciente");
+    a2ui(tela.documentos(sid, r.documentos, entrega, caminho.passos));
+    mandar({ tipo: "fim", espera: false, emitido: true, resumo: `Emitido e assinado: ${r.documentos.map((d) => `${d.nome} de ${d.paciente}`).join("; ")}. ${entrega}` });
     return;
   }
 

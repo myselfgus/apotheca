@@ -59,7 +59,7 @@ function nomeESubstancia(it: ItemReceita): { nome_comercial: string | null; subs
 function itemDoPaciente(it: ItemReceita): ItemDoPaciente | null {
   const descricao = texto(it?.descricao) ?? texto(it?.substancia);
   if (!descricao) return null;
-  const { nome_comercial, substancia } = nomeESubstancia(it);
+  const { nome_comercial, substancia } = it.texto_livre ? { nome_comercial: null, substancia: null } : nomeESubstancia(it);
   return {
     descricao, nome_comercial, substancia,
     concentracao: texto(it.concentracao), forma: texto(it.forma), via: texto(it.via),

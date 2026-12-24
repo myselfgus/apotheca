@@ -4,6 +4,7 @@ import type { Registro } from "./tipos";
 export function linhasDoRegistro(r: Partial<Registro>): string[] {
   const reg = r as Partial<Registro> & { exames?: string[]; afastamento?: { dias: number; inicio: string }; destino?: string };
   return [
+    ...(reg.titulo ? [reg.titulo] : []),
     ...(reg.itens ?? []).map((i) => [i.descricao, [i.dose, i.frequencia, i.duracao_dias ? `por ${i.duracao_dias} dias` : ""].filter(Boolean).join(", "), i.quantidade].filter(Boolean).join(" · ")),
     ...(reg.exames ?? []),
     ...(reg.afastamento ? [`${reg.afastamento.dias} dia(s) de afastamento a partir de ${reg.afastamento.inicio.split("-").reverse().join("/")}`] : []),

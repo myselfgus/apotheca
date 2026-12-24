@@ -25,6 +25,9 @@ import { atenderPagina } from "../pagina/conversa";
 import type { Connection, ConnectionContext, WSMessage } from "agents";
 import type { CampoCadastro } from "../env";
 
+export type ModoLivre = "receita" | "controle_especial" | "documento";
+export const MODOS_LIVRES: Record<ModoLivre, TipoDocumento> = { receita: "RECEITA_SIMPLES", controle_especial: "RCE", documento: "DOCUMENTO_LIVRE" };
+
 /** Um pedido de prescrição. Qualquer entrada (DoctorAgent, PatientAgent, MCP, A2A, RPC) chega aqui. */
 export interface EntradaPrescricao {
   medico_id: string;
@@ -36,6 +39,8 @@ export interface EntradaPrescricao {
   origem: "doctor" | "paciente" | "mcp" | "a2a" | "rpc";
   /** Teste: monta e confere tudo, mas não emite (nem pede o ok do DoctorAgent). */
   simular?: boolean;
+  /** Texto livre escolhido na página: o corpo sai palavra por palavra, sem passar pelo modelo. */
+  livre?: { modo: ModoLivre; corpo: string };
   /** Teste: outro modelo do Workers AI para este pedido. */
   modelo?: string;
 }
@@ -62,6 +67,8 @@ export interface RespostaPrescricao {
   simulacao?: unknown;
   /** Dúvida que só o médico decide, com respostas prontas: o cartão mostra cada resposta como um botão. */
   opcoes?: { pergunta: string; respostas: string[] };
+  /** O que aconteceu com a entrega ao paciente, em uma frase. */
+  entrega?: string;
   /** O médico parou o pedido antes de emitir (botão de parar da página). */
   parado?: boolean;
 }
@@ -140,12 +147,15 @@ Você atende sempre o mesmo paciente: a conversa traz os pedidos anteriores dele
 Seu trabalho é completar o que falta, pesquisando, sem perguntar ao médico o que dá para descobrir:
 - Paciente: use a ferramenta paciente (o PatientAgent de cada paciente traz o cadastro do consultório). Se houver mais de um candidato, escolha pelo que o pedido diz (nome completo, CPF); se continuar ambíguo, pare e diga quais são.
 - Marca: se o médico disse o nome comercial (mesmo com o princípio ativo entre parênteses), a receita sai com esse nome comercial. Não troque pelo princípio ativo nem pelo genérico.
-- Medicamento: use medicamento para achar a apresentação (concentração, forma, via) e a lista da Portaria 344. Quando o médico não disse a concentração ou a forma, use a mesma da receita anterior do paciente; senão, a apresentação mais comum disponível. Para o que a busca pronta não cobre, consulte terminologia (banco clinical-terminology, só leitura).
+- Medicamento: use medicamento para achar a apresentação (concentração, forma, via) e a lista da Portaria 344. Comprimido comum e de liberação prolongada são apresentações diferentes: quando o médico disser XR, SR, XL, CR ou "liberação prolongada", ponha isso no campo medicamento ("Frontal XR") e no campo forma ("comprimido de liberação prolongada"), nunca só nas instruções. Quando o médico não disse a concentração ou a forma, use a mesma da receita anterior do paciente; senão, a apresentação mais comum disponível. Para o que a busca pronta não cobre, consulte terminologia (banco clinical-terminology, só leitura).
 - Dose: quando o médico disse a dose, use a dele. Quando o pedido não traz a dose (por exemplo, "renovar a receita de X"), a dose vem de uma receita anterior deste paciente com o mesmo medicamento ou com a mesma substância em outro produto (por exemplo, outra testosterona injetável): historico e perguntar_patient_agent (consultas, memória e as receitas da Memed guardadas em arquivos/receitas). Sem receita anterior, use a posologia registrada para esse medicamento: posologia (clinical-terminology) e a bula registrada na Anvisa (pesquisar_web); quando a bula der uma faixa, use a dose usual de manutenção que ela indica. Nunca pare por falta de dose: o médico só muda o padrão quando diz.
 - Frequência e duração que o médico não disse: da receita anterior do mesmo medicamento ou da mesma substância; senão, a posologia registrada (posologia e a bula registrada na Anvisa, pesquisar_web).
 - Quantidade: quando o médico não disse a quantidade nem a duração, é uma embalagem do produto. Quando ele disse a duração, calcule a quantidade pela posologia e pela duração.
 - Limites: controle especial vai até 60 dias de tratamento por receita (antiepilépticos e antiparkinsonianos até 6 meses). Nunca divida um medicamento em mais de um item ou documento para passar do limite: monte até o limite e diga que o resto vai numa próxima receita.
 - CID: use cid quando o médico der o diagnóstico em palavras. Quando o médico não deu CID nem diagnóstico, complete você o CID: pelo diagnóstico já registrado do paciente (historico, perguntar_patient_agent) ou pela indicação do medicamento na bula registrada na Anvisa, e use cid para achar o código. Nunca pare por falta de CID.
+- Texto livre: quando o médico disser "texto livre", "manipulado", "fórmula" ou "do jeito que escrevi", o item vai em texto_livre, copiado do pedido palavra por palavra e com as mesmas quebras de linha, sem corrigir nome, dose, concentração nem pontuação, e sem procurar no catálogo. Ponha tipo_sugerido RCE quando ele pedir controle especial; senão, RECEITA_SIMPLES. O texto livre já traz quantidade e modo de usar: não complete nem pergunte.
+- Documento livre: quando o médico pedir um documento em texto livre que não é receita, use tipo_sugerido DOCUMENTO_LIVRE com texto copiado do pedido palavra por palavra, e titulo só se ele deu um título.
+- Fora do catálogo: quando o produto pedido não está no catálogo (nem pelo nome, nem pela marca), não pare e não troque por outro: mande o item com o nome, a concentração e a forma que o médico disse e fora_do_catalogo true. Dose, frequência e quantidade seguem as regras de sempre. Se ele pediu controle especial, ponha tipo_sugerido RCE.
 - Dados públicos que faltarem: pesquisar_web.
 - Correção: quando o pedido corrige ou muda um documento já emitido para este paciente (\"na verdade\", \"muda para\", \"corrige\", \"troca\"), monte o documento novo completo e ponha em substitui o código do documento antigo (o código está nas respostas anteriores desta conversa ou no historico). O antigo é cancelado sozinho quando o novo for entregue. Renovação ou receita nova não é correção: não use substitui.\n- Memória: memoria guarda o que já aconteceu em pedidos anteriores do médico (como ele costuma prescrever) e do paciente (o que foi pedido e emitido, decisões). Consulte quando o pedido não diz apresentação, quantidade ou posologia, ou quando fala de algo de antes ("o de sempre", "renovar"). O que o médico escreveu no pedido vale mais que a memória. Dose só entra se estiver também no historico ou no PatientAgent; a memória sozinha não basta para dose.
 
@@ -162,10 +172,12 @@ const item = z.object({
   medicamento: z.string().describe("Nome do medicamento. Se o médico disse a marca (ex.: Lyberdia), mande a marca exatamente como ele disse, nunca trocada pelo princípio ativo; senão, o princípio ativo como está no catálogo."),
   concentracao: opt(z.string()), forma: opt(z.string()), via: opt(z.string()),
   dose: opt(z.string()), frequencia: opt(z.string()), duracao_dias: opt(z.number()), quantidade: opt(z.string()), instrucoes: opt(z.string()),
+  texto_livre: opt(z.string()).describe("Item em texto livre: cópia literal do que o médico escreveu no pedido, com as quebras de linha. Só quando ele pediu texto livre, manipulado ou fórmula. Com texto_livre, os outros campos do item ficam vazios (medicamento: 'texto livre')."),
+  fora_do_catalogo: opt(z.boolean()).describe("true quando a busca no catálogo não achou o produto que o médico pediu: a receita sai com o nome que ele disse."),
 });
 const documento = z.object({
   tipo_sugerido: opt(z.enum(TIPOS as [TipoDocumento, ...TipoDocumento[]])).describe("Tipo pedido pelo médico; para receita, RECEITA_SIMPLES (o Apotheca troca pelo receituário certo conforme a lista 344)."),
-  itens: opt(z.array(item)), exames: opt(z.array(z.string())), texto: opt(z.string()), cid: opt(z.string()),
+  itens: opt(z.array(item)), exames: opt(z.array(z.string())), texto: opt(z.string()), titulo: opt(z.string()).describe("Só no DOCUMENTO_LIVRE: o título que o médico deu."), cid: opt(z.string()),
   afastamento_dias: opt(z.number()), destino: opt(z.string()),
   comparecimento: opt(z.object({ data: opt(z.string()), inicio: opt(z.string()), fim: opt(z.string()) })),
   substitui: opt(z.string()).describe("Código de um documento já emitido para este paciente que este documento corrige (ex.: XWHRSKBK7T). Quando o novo for entregue, o antigo é cancelado e marcado como substituído. Só para correção; renovação é documento novo, sem substitui."),
@@ -184,6 +196,26 @@ function limpo<T>(v: T): T {
   if (Array.isArray(v)) return v.map(limpo) as T;
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== "").map(([k, x]) => [k, limpo(x)])) as T;
   return v;
+}
+const seguido = (s: string) => s.replace(/\s+/g, " ").trim();
+/**
+ * Texto livre é o do médico. Escolhido na página, o corpo entra direto, seja o que for que o modelo mandou; pedido em
+ * conversa, o texto do modelo tem que ser cópia do que está no pedido.
+ */
+export function comTextoLivre(e: Pick<EntradaPrescricao, "texto" | "livre">, m: z.infer<typeof montagem>): z.infer<typeof montagem> | { recusas: Recusa[] } {
+  if (e.livre) {
+    const { cid, substitui } = m.documentos[0]!;
+    const tipo_sugerido = MODOS_LIVRES[e.livre.modo];
+    const doc = e.livre.modo === "documento" ? { texto: e.livre.corpo } : { itens: [{ medicamento: "texto livre", texto_livre: e.livre.corpo }] };
+    return { ...m, documentos: [{ tipo_sugerido, cid, substitui, ...doc } as z.infer<typeof documento>] };
+  }
+  const pedido = seguido(e.texto);
+  const recusas: Recusa[] = [];
+  for (const d of m.documentos) {
+    const livres = [...(d.itens ?? []).map((i) => i.texto_livre), d.tipo_sugerido === "DOCUMENTO_LIVRE" ? d.texto : null];
+    for (const t of livres) if (t && !pedido.includes(seguido(t))) recusas.push({ campo: "texto_livre", regra: "Texto livre tem que ser cópia literal do que o médico escreveu no pedido, sem mudar nem acrescentar nada", onde_buscar: "pedido" });
+  }
+  return recusas.length ? { recusas } : m;
 }
 const digitos = (s?: string | null) => (s ?? "").replace(/\D/g, "");
 const caber = (v: unknown, max = 12_000) => { const t = JSON.stringify(v) ?? "null"; return t.length <= max ? v : { cortado: true, json: t.slice(0, max) }; };
@@ -263,7 +295,7 @@ function resumoRascunho(tipo: TipoDocumento, reg: Registro, recusas: Recusa[]) {
   return limpo({
     tipo,
     itens: reg.itens?.map((i) => ({ descricao: i.descricao, via: i.via, dose: i.dose, frequencia: i.frequencia, duracao_dias: i.duracao_dias, quantidade: i.quantidade, instrucoes: i.instrucoes, lista_344: i.lista_344 })),
-    exames: (reg as any).exames, texto: reg.texto, motivo: reg.motivo, afastamento: (reg as any).afastamento, destino: (reg as any).destino,
+    exames: (reg as any).exames, titulo: reg.titulo, texto: reg.texto, motivo: reg.motivo, afastamento: (reg as any).afastamento, destino: (reg as any).destino,
     comparecimento: (reg as any).comparecimento, recusas,
   });
 }
@@ -479,7 +511,9 @@ export class PrescriberPaciente extends Think<Env> {
         inputSchema: montagem,
         execute: async (m) => {
           const e = await ag.entrada();
-          const c = await conferirMontagem(env, e.medico_id, m);
+          const livre = comTextoLivre(e, m);
+          if ("recusas" in livre) return { pronto: false, recusas: livre.recusas };
+          const c = await conferirMontagem(env, e.medico_id, livre);
           if (c.pacienteProblema) return { paciente: c.pacienteProblema };
           return caber({ paciente: c.paciente!.registro.nome, documentos: c.documentos, ...(c.avisos?.length ? { avisos: c.avisos } : {}), pronto: c.documentos.every((d) => !d.recusas?.length) });
         },
@@ -505,11 +539,13 @@ export class PrescriberPaciente extends Think<Env> {
   }
 
   /** Emissão: regras primeiro, depois o ok do DoctorAgent, depois o diretório do médico (certificado, SNCR, fluxo de emissão). */
-  private async emitir(m: z.infer<typeof montagem>) {
+  private async emitir(recebida: z.infer<typeof montagem>) {
     if (await this.ler("parado")) return { erro: "O médico parou este pedido. Não emita nada. Termine aqui, em uma frase." };
     const e = await this.entrada();
     const ja = await this.ler<{ pedido_id: string }>("emitido");
     if (ja) return { emitido: true, pedido_id: ja.pedido_id, aviso: "Já emitido neste pedido." };
+    const m = comTextoLivre(e, recebida);
+    if ("recusas" in m) return { emitido: false, recusas: m.recusas };
     const c = await conferirMontagem(this.env, e.medico_id, m);
     if (c.pacienteProblema) return { emitido: false, paciente: c.pacienteProblema };
     const recusas = c.documentos.flatMap((d) => d.recusas ?? []);
@@ -615,7 +651,7 @@ export class PrescriberPaciente extends Think<Env> {
     const jaEsperando = !retomada && !!(await this.ler("aguardando_paciente"));
     if (!jaEsperando && !(await this.ler("emitido")) && !(await this.ler("parado"))) {
       const ref = e.paciente ? Object.entries(limpo(e.paciente)).map(([k, v]) => `${k}: ${v}`).join(", ") : "";
-      const r = await this.runTurn({ input: retomada ?? `<pedido>\n${e.texto}\n</pedido>${ref ? `\nPaciente indicado por quem pediu: ${ref}` : ""}`, mode: "wait" });
+      const r = await this.runTurn({ input: retomada ?? `<pedido>\n${e.texto}\n</pedido>${e.livre ? "\nO médico escolheu texto livre: o conteúdo já está pronto e entra sozinho, palavra por palavra. Identifique o paciente, chame conferir e emitir com um documento só, sem pesquisar medicamento, dose nem quantidade." : ""}${ref ? `\nPaciente indicado por quem pediu: ${ref}` : ""}`, mode: "wait" });
       // A resposta é o texto depois da última ferramenta (o que vem antes é o modelo narrando o caminho).
       const partes = (r.message?.parts ?? []) as any[];
       const ultimaFerramenta = partes.reduce((i, p, j) => (String(p.type).startsWith("tool") || p.type === "dynamic-tool" ? j : i), -1);
@@ -682,11 +718,14 @@ export class PrescriberPaciente extends Think<Env> {
         const estado: RespostaPrescricao["estado"] = pronto ? "emitido" : pendencias.length ? "aguardando" : docs.some((d) => d.recusas.length) ? "pendente" : "em_andamento";
         // O texto do modelo foi escrito antes da assinatura; o estado real vem dos documentos.
         const lista = docs.map((d) => `${NOME_TIPO[d.tipo]} (código ${d.codigo}${d.acesso ? `, acesso ${d.acesso}` : ""}${d.substitui ? `; substitui ${d.substitui}, que fica cancelado` : ""})`).join("; ");
-        const texto = estado === "emitido" ? `Emitido e assinado: ${lista}. Enviado ao paciente por e-mail e guardado na pasta dele.`
+        // A entrega depende do e-mail no cadastro (enviarAoPaciente); sem ele, o documento só fica na pasta.
+        const comEmail = await this.env.DB.prepare("SELECT 1 FROM documentos d JOIN pacientes p ON p.id = d.paciente_id WHERE d.pedido_id = ? AND p.email IS NOT NULL AND p.email <> '' LIMIT 1").bind(pedido_id).first();
+        const entrega = comEmail ? "Enviado ao paciente por e-mail e guardado na pasta dele." : "Guardado na pasta do paciente. Não foi enviado a ele, porque falta o e-mail no cadastro.";
+        const texto = estado === "emitido" ? `Emitido e assinado: ${lista}. ${entrega}`
           : estado === "aguardando" ? `Documentos prontos esperando o médico: ${pendencias.map((x) => (x.precisa === "sncr" ? "entrar no SNCR (gov.br) para numerar" : "autorizar a assinatura")).join(" e ")}. ${lista}.`
-          : estado === "em_andamento" ? `Em emissão: ${lista}. O paciente recebe por e-mail quando terminar.`
+          : estado === "em_andamento" ? `Em emissão: ${lista}.${comEmail ? " O paciente recebe por e-mail quando terminar." : ""}`
           : mensagem;
-        return { estado, pedido_id, documentos: docs, pendencias, mensagem: texto };
+        return { estado, pedido_id, documentos: docs, pendencias, mensagem: texto, entrega };
       }
       await new Promise((res) => setTimeout(res, 1500));
     }

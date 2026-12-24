@@ -8,6 +8,10 @@ export const DURACAO_MAXIMA: Partial<Record<TipoDocumento, number>> = {
 /** Continuidade de tratamento em RCE para antiepilépticos e antiparkinsonianos: até 6 meses. */
 const DURACAO_RCE_CONTINUO = 180;
 
+/** Linhas que o texto livre ocupa no espaço da prescrição do modelo da Anvisa, na menor letra usada. */
+const LINHAS_MODELO = 24, LETRAS_LINHA = 100;
+export const cabeNoModelo = (t: string) => t.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / LETRAS_LINHA)), 0) <= LINHAS_MODELO;
+
 const vazio = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && !v.length);
 const cpfValido = (cpf: string) => {
   const d = cpf.replace(/\D/g, "");
@@ -35,8 +39,10 @@ export function validar(r: Registro, tipo: TipoDocumento = r.tipo): Recusa[] {
     if (vazio(r.itens)) falta("itens", "Receita sem medicamento", "pedido");
     for (const [i, it] of (r.itens ?? []).entries()) {
       if (vazio(it.descricao)) falta(`itens[${i}].descricao`, "Medicamento sem nome, concentração e forma", "catalogo");
-      if (vazio(it.dose) && vazio(it.instrucoes)) falta(`itens[${i}].posologia`, "Posologia ausente", "receita_anterior");
-      if (vazio(it.quantidade)) falta(`itens[${i}].quantidade`, "Quantidade ausente (em algarismos e por extenso para controlados)", "receita_anterior");
+      if (it.texto_livre && (tipo === "RCE" || ["NRA", "NRB", "NRB2"].includes(tipo)) && !cabeNoModelo(it.texto_livre))
+        falta(`itens[${i}].texto_livre`, "O texto não cabe no espaço da prescrição do receituário oficial: o médico precisa encurtar ou dividir em mais de uma receita", "pedido");
+      if (!it.texto_livre && vazio(it.dose) && vazio(it.instrucoes)) falta(`itens[${i}].posologia`, "Posologia ausente", "receita_anterior");
+      if (!it.texto_livre && vazio(it.quantidade)) falta(`itens[${i}].quantidade`, "Quantidade ausente (em algarismos e por extenso para controlados)", "receita_anterior");
       if (tipo !== "RECEITA_SIMPLES" && tipo !== "RET") {
         const esperado = it.lista_344 ? tipoPorLista(it.lista_344) : null;
         if (esperado && esperado !== tipo) falta(`itens[${i}].lista_344`, `Substância da lista ${it.lista_344} exige ${esperado}, não ${tipo}`, "catalogo");
@@ -99,7 +105,7 @@ export function validar(r: Registro, tipo: TipoDocumento = r.tipo): Recusa[] {
       if (vazio(r.destino)) falta("destino", "Encaminhamento sem especialidade ou serviço de destino", "pedido");
       if (vazio(r.texto)) falta("texto", "Encaminhamento sem motivo", "pedido");
       break;
-    case "RELATORIO_CIRCUNSTANCIADO": case "RELATORIO_ESPECIALIZADO": case "LAUDO": case "PARECER": case "ATESTADO_SAUDE":
+    case "RELATORIO_CIRCUNSTANCIADO": case "RELATORIO_ESPECIALIZADO": case "LAUDO": case "PARECER": case "ATESTADO_SAUDE": case "DOCUMENTO_LIVRE":
       if (vazio(r.texto)) falta("texto", "Documento sem conteúdo", "pedido");
       break;
     case "TERMO":

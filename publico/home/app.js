@@ -16,6 +16,18 @@ let anexos = [];
 let aguardando = null;
 let ocupado = false;
 
+// Texto livre: a primeira linha é o nome do paciente; o resto sai no documento palavra por palavra.
+const LIVRES = { receita: 'Receita em texto livre', controle_especial: 'Receita de controle especial em texto livre', documento: 'Documento em texto livre' };
+let livre = null;
+const botoesLivre = document.querySelectorAll('[data-livre]');
+function escolherLivre(modo) {
+  livre = modo;
+  botoesLivre.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.livre === livre)));
+  campo.placeholder = livre ? 'Nome do paciente na primeira linha e o texto embaixo' : 'Escreva ou fale o pedido';
+  campo.rows = livre ? 5 : 1; avisoMic.textContent = ''; ajustar();
+}
+botoesLivre.forEach((b) => b.addEventListener('click', () => { escolherLivre(livre === b.dataset.livre ? null : b.dataset.livre); campo.focus(); }));
+
 const desenhar = superficie(tela, (a) => acao(a));
 botaoDoUsuario();
 
@@ -65,11 +77,11 @@ function acao(a) {
   if (a.name === 'abrir_link' && /^https:\/\//.test(c.url ?? '')) open(c.url, '_blank', 'noopener');
   if (a.name === 'responder' && aguardando && !ocupado && c.resposta) {
     const ant = aguardando;
-    iniciar({ texto: `${ant.texto}\n\nResposta do médico à pergunta "${c.pergunta ?? ''}": ${c.resposta}`, eco: c.resposta, anexos: ant.anexos, paciente: ant.paciente });
+    iniciar({ texto: `${ant.texto}\n\nResposta do médico à pergunta "${c.pergunta ?? ''}": ${c.resposta}`, eco: c.resposta, anexos: ant.anexos, paciente: ant.paciente, livre: ant.livre });
   }
   if (a.name === 'escolher_paciente' && aguardando && !ocupado) {
-    const pedido = aguardando.texto;
-    iniciar({ texto: pedido, eco: `Para ${c.nome}`, paciente: c.slug ? { slug: c.slug } : { nome: c.nome }, anexos: aguardando.anexos });
+    const pedido = aguardando.texto, corpo = aguardando.livre;
+    iniciar({ texto: pedido, eco: `Para ${c.nome}`, paciente: c.slug ? { slug: c.slug } : { nome: c.nome }, anexos: aguardando.anexos, livre: corpo });
   }
 }
 
@@ -200,14 +212,20 @@ function iniciar(p) {
   pensar(true);
   document.body.classList.remove('vazio');
   scrollTo({ top: 0, behavior: reduz.matches ? 'auto' : 'smooth' });
-  aguardando = { texto: p.texto, anexos: p.anexos, paciente: p.paciente };
+  aguardando = { texto: p.texto, anexos: p.anexos, paciente: p.paciente, livre: p.livre };
   atual = crypto.randomUUID();
   ajustar();
-  mandar({ tipo: 'pedido', chave: atual, texto: p.texto, eco: p.eco, anexos: p.anexos ?? [], ...(p.paciente ? { paciente: p.paciente } : {}) });
+  mandar({ tipo: 'pedido', chave: atual, texto: p.texto, eco: p.eco, anexos: p.anexos ?? [], ...(p.paciente ? { paciente: p.paciente } : {}), ...(p.livre ? { livre: p.livre } : {}) });
 }
 
 async function fazer(texto) {
   if (ocupado || (!texto && !anexos.length)) return;
+  let corpoLivre = null;
+  if (livre && !aguardando) {
+    const [nome, ...resto] = texto.split('\n'), corpo = resto.join('\n').trim();
+    if (!nome.trim() || !corpo) { campo.value = texto; ajustar(); avisoMic.textContent = 'Escreva o nome do paciente na primeira linha e o texto embaixo.'; return; }
+    corpoLivre = { nome: nome.trim(), modo: livre, corpo };
+  }
   const lista = anexos; anexos = []; desenharAnexos();
   campo.value = ''; ajustar();
   let lidos = [];
@@ -220,7 +238,13 @@ async function fazer(texto) {
   // Resposta a um pedido que parou: vai junto com o pedido inteiro.
   if (aguardando && texto) {
     const ant = aguardando;
-    iniciar({ texto: `${ant.texto}\n\nResposta do médico: ${texto}`, eco: texto, anexos: [...(ant.anexos ?? []), ...lidos], paciente: ant.paciente });
+    iniciar({ texto: `${ant.texto}\n\nResposta do médico: ${texto}`, eco: texto, anexos: [...(ant.anexos ?? []), ...lidos], paciente: ant.paciente, livre: ant.livre });
+    return;
+  }
+  if (corpoLivre) {
+    const { nome, modo, corpo } = corpoLivre;
+    escolherLivre(null);
+    iniciar({ texto: `${LIVRES[modo]}, para ${nome}:\n${corpo}`, eco: `${LIVRES[modo]}, para ${nome}`, paciente: { nome }, livre: { modo, corpo }, anexos: lidos });
     return;
   }
   iniciar({ texto, eco: texto || 'Pedido pelo anexo', anexos: lidos });
@@ -244,14 +268,14 @@ campo.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { campo.value = ''; fecharBusca(); ajustar(); }
   else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && opcoes.length) { e.preventDefault(); marcado = (marcado + (e.key === 'ArrowDown' ? 1 : opcoes.length - 1)) % opcoes.length; mostrarAchados(); }
 });
-campo.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+campo.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !(livre && !aguardando)) { e.preventDefault(); form.requestSubmit(); } });
 $('anexar').addEventListener('click', () => arquivo.click());
 arquivo.addEventListener('change', () => { anexos.push(...arquivo.files); arquivo.value = ''; desenharAnexos(); ajustar(); campo.focus(); });
 const comeco = (focar = true) => {
   soPaciente = null; aba = 'recentes';
   $('recentes-aviso').textContent = '';
   aguardando = null; ocupado = false; pensar(false); tela.replaceChildren();
-  document.body.classList.add('vazio'); campo.placeholder = 'Escreva ou fale o pedido'; avisoMic.textContent = '';
+  document.body.classList.add('vazio'); escolherLivre(null);
   carregarRecentes(); if (focar) campo.focus();
 };
 $('inicio').addEventListener('click', () => comeco());
